@@ -26,7 +26,11 @@ public sealed class CompensationSummary
 
     public int UndertimeIgnoredMinutes { get; init; }
 
+    /// <summary>Gets the under time covered by paid leave other than sick leave.</summary>
     public int UndertimePaidLeaveMinutes { get; init; }
+
+    /// <summary>Gets the under time covered by sick leave.</summary>
+    public int UndertimeSickLeaveMinutes { get; init; }
 
     public int UndertimeUnpaidLeaveMinutes { get; init; }
 

@@ -235,6 +235,52 @@ public sealed class ActorTests
     }
 
     [Fact]
+    public async Task SelectingAnEmployeeWhoManagesNobody_WithNoRolesAsked_GivesTheEmployeeRoleOnly()
+    {
+        var controller = CreateController(development: true, out var http);
+
+        await controller.Select(4, null, null, CancellationToken.None);
+        await controller.Select(4, [], null, CancellationToken.None);
+
+        var cookies = http.Response.Headers.SetCookie.ToString();
+        Assert.Equal(2, cookies.Split(Uri.EscapeDataString("4;Employee")).Length - 1);
+    }
+
+    [Fact]
+    public async Task SelectingAManager_WithNoRolesAsked_GivesEveryRole()
+    {
+        var controller = CreateController(development: true, out var http);
+
+        await controller.Select(3, null, null, CancellationToken.None);
+
+        Assert.Contains(Uri.EscapeDataString("3;" + string.Join(",", ActorProtocol.Roles)), http.Response.Headers.SetCookie.ToString());
+    }
+
+    [Fact]
+    public async Task RolesTheUserAsksFor_AreKeptWhateverTheEmployee()
+    {
+        var controller = CreateController(development: true, out var http);
+
+        await controller.Select(3, ["Employee"], null, CancellationToken.None);
+        await controller.Select(4, ["HRAdministrator"], null, CancellationToken.None);
+
+        var cookies = http.Response.Headers.SetCookie.ToString();
+        Assert.Contains(Uri.EscapeDataString("3;Employee"), cookies);
+        Assert.Contains(Uri.EscapeDataString("4;HRAdministrator"), cookies);
+    }
+
+    [Fact]
+    public async Task WithNoEmployee_AndNoRoles_NoRoleIsInvented()
+    {
+        var controller = CreateController(development: true, out var http);
+
+        await controller.Select(null, null, null, CancellationToken.None);
+
+        Assert.Contains(Uri.EscapeDataString("-;"), http.Response.Headers.SetCookie.ToString());
+        Assert.DoesNotContain("Employee", Uri.UnescapeDataString(http.Response.Headers.SetCookie.ToString().Split(';')[0]));
+    }
+
+    [Fact]
     public async Task Selecting_RefusesAnUnknownEmployee_AnUnknownRole_AndAnythingOutsideDevelopment()
     {
         var dev = CreateController(development: true, out var devHttp);
@@ -292,7 +338,11 @@ public sealed class ActorTests
     private sealed class FakeActors : IActorsApiClient
     {
         public Task<IReadOnlyList<ActorOption>?> ListAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ActorOption>?>([new ActorOption { Id = 3, Name = "Grace Hopper (M-1)" }]);
+            Task.FromResult<IReadOnlyList<ActorOption>?>(
+            [
+                new ActorOption { Id = 3, Name = "Grace Hopper (M-1)", IsManager = true },
+                new ActorOption { Id = 4, Name = "Ada Lovelace (E-1)" },
+            ]);
     }
 
     private sealed class FakeActor : ICurrentActor

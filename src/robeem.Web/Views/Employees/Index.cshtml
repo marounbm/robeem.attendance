@@ -11,7 +11,6 @@
     [
         (EmployeeSortField.Number, "Number"),
         (EmployeeSortField.Name, "Name"),
-        (EmployeeSortField.Department, "Department"),
         (EmployeeSortField.JobTitle, "Job title"),
         (EmployeeSortField.TimeSchedule, "Time schedule"),
         (EmployeeSortField.Manager, "Manager"),
@@ -33,7 +32,7 @@
     <input type="hidden" name="dir" value="@(Model.Descending ? "desc" : "asc")" />
     <div class="col-sm-6 col-md-4">
         <input type="search" name="search" value="@Model.Search" class="form-control"
-               placeholder="Search number, name, email, department" aria-label="Search employees" />
+               placeholder="Search number, name, email" aria-label="Search employees" />
     </div>
     <div class="col-auto form-check ms-2">
         <input type="checkbox" class="form-check-input" id="includeInactive" name="includeInactive" value="true"
@@ -83,7 +82,6 @@
                         <tr>
                             <td>@employee.EmployeeNumber</td>
                             <td>@employee.FullName</td>
-                            <td>@employee.Department</td>
                             <td>@employee.JobTitle</td>
                             <td>
                                 @(employee.TimeScheduleTitle ?? "—")
@@ -110,7 +108,7 @@
                                 {
                                     <a class="btn btn-sm btn-outline-secondary" asp-controller="Records" asp-action="Index" asp-route-employeeId="@employee.Id" title="The calculated days of @employee.FullName">Attendance</a>
                                 }
-                                <a class="btn btn-sm btn-outline-secondary" asp-controller="Leaves" asp-action="Index" asp-route-employeeId="@employee.Id">Leave</a>
+                                <a class="btn btn-sm btn-outline-secondary" asp-controller="Leaves" asp-action="All" asp-route-employeeId="@employee.Id">Leave</a>
                             </td>
                         </tr>
                     }

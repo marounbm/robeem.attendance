@@ -11,12 +11,42 @@ namespace robeem.Application.Attendance;
 /// </summary>
 internal static class CompensationCalculator
 {
+    /// <summary>The choice that adds a paid leave of the sick type; a decision of it is a paid-leave decision with <see cref="SickLeaveType"/>.</summary>
+    public const string SickLeaveChoice = "SickLeave";
+
+    /// <summary>The leave type of the sick-leave choice.</summary>
+    public const string SickLeaveType = "Sick";
+
     private static readonly CompensationDecisionKind[] OvertimeDecisions = [CompensationDecisionKind.Ignore, CompensationDecisionKind.Overtime];
 
     private static readonly CompensationDecisionKind[] UndertimeDecisions = [CompensationDecisionKind.Ignore, CompensationDecisionKind.Penalise];
 
-    /// <summary>The decisions an under time line takes, apart from leave.</summary>
+    /// <summary>The decisions an under time line takes in bulk (kept for old callers): leave is decided line by line, and Penalise is no longer offered on a line.</summary>
     public static IReadOnlyList<CompensationDecisionKind> UndertimeChoices => UndertimeDecisions;
+
+    /// <summary>
+    /// What an under time line offers: paid leave, sick leave or unpaid leave when a leave can be placed on the time missed, and to ignore it (the
+    /// screen offers that only when nothing else is possible, so that a line with no time to cover can still be settled). Penalise is no longer offered.
+    /// </summary>
+    public static List<string> LeaveChoicesFor(int placeableMinutes) => placeableMinutes > 0
+        ? [nameof(CompensationDecisionKind.Ignore), nameof(CompensationDecisionKind.PaidLeave), SickLeaveChoice, nameof(CompensationDecisionKind.UnpaidLeave)]
+        : [nameof(CompensationDecisionKind.Ignore)];
+
+    /// <summary>
+    /// The under time line of a day with no punch at all: the shift was scheduled and nobody came. It is decided like any under time, with a
+    /// leave over the whole shift.
+    /// </summary>
+    public static CompensationLine AbsentLine(DateTime date, string scheduled, int minutes) => new()
+    {
+        Date = date.Date,
+        LineKind = CompensationLine.Undertime,
+        Scheduled = scheduled,
+        Minutes = minutes,
+        NeedsDecision = true,
+        IsAbsent = true,
+        AllowedDecisions = [nameof(CompensationDecisionKind.PaidLeave), SickLeaveChoice, nameof(CompensationDecisionKind.UnpaidLeave)],
+        LeavePlaceableMinutes = minutes,
+    };
 
     /// <summary>
     /// The time missed at the start and at the end of the day's shifts: from the shift start to the check-in, and from the check-out to the
@@ -118,12 +148,7 @@ internal static class CompensationCalculator
             var decided = Latest(decisions, date, CompensationLineKind.Undertime);
             var valid = decided is not null && decided.Minutes == under;
             var penalised = valid && decided!.Decision == CompensationDecisionKind.Penalise;
-            var allowed = UndertimeDecisions.Select(d => d.ToString()).ToList();
-            if (placeable > 0)
-            {
-                allowed.Add(nameof(CompensationDecisionKind.PaidLeave));
-                allowed.Add(nameof(CompensationDecisionKind.UnpaidLeave));
-            }
+            var allowed = LeaveChoicesFor(placeable);
 
             lines.Add(new CompensationLine
             {
@@ -205,17 +230,19 @@ internal static class CompensationCalculator
         LineKind = CompensationLine.Undertime,
         Scheduled = "Covered by leave",
         Minutes = decision.Minutes,
-        Decision = decision.Decision.ToString(),
+        Decision = decision.Decision == CompensationDecisionKind.PaidLeave && decision.LeaveType == SickLeaveType ? SickLeaveChoice : decision.Decision.ToString(),
         DecidedMinutes = decision.Minutes,
         DecidedByName = deciders.GetValueOrDefault(decision.DecidedById),
         DecidedAt = decision.DecidedAt,
         IsCoveredByLeave = true,
+        LeaveType = decision.LeaveType,
     };
 
     /// <summary>Puts the lines in date order (overtime, then under time, then penalty on a day) and numbers the penalties as they accumulate.</summary>
-    public static List<CompensationLine> Arrange(IEnumerable<CompensationLine> lines, bool closed)
+    public static List<CompensationLine> Arrange(IEnumerable<CompensationLine> lines, bool closed, IReadOnlyList<PayCompensationDraft>? drafts = null)
     {
         var running = 0;
+        drafts ??= [];
         return lines
             .OrderBy(l => l.Date)
             .ThenBy(l => l.LineKind == CompensationLine.Overtime ? 0 : l.LineKind == CompensationLine.Undertime ? 1 : 2)
@@ -224,6 +251,10 @@ internal static class CompensationCalculator
             {
                 Date = l.Date,
                 LineKind = l.LineKind,
+                IsAbsent = l.IsAbsent,
+                LeaveType = l.LeaveType,
+                DraftDecision = DraftOf(l, closed, drafts)?.Choice,
+                DraftNote = DraftOf(l, closed, drafts)?.Note,
                 Scheduled = l.Scheduled,
                 OvertimeKind = l.OvertimeKind,
                 WorkedMinutes = l.WorkedMinutes,
@@ -274,6 +305,7 @@ internal static class CompensationCalculator
             OvertimeAcceptedMinutes = overtime.Where(l => l is { NeedsDecision: false, Decision: nameof(CompensationDecisionKind.Overtime) }).Sum(l => l.Minutes),
             UndertimeIgnoredMinutes = live.Where(l => l is { NeedsDecision: false, Decision: nameof(CompensationDecisionKind.Ignore) }).Sum(l => l.Minutes),
             UndertimePaidLeaveMinutes = undertime.Where(l => l is { IsCoveredByLeave: true, Decision: nameof(CompensationDecisionKind.PaidLeave) }).Sum(l => l.Minutes),
+            UndertimeSickLeaveMinutes = undertime.Where(l => l is { IsCoveredByLeave: true, Decision: SickLeaveChoice }).Sum(l => l.Minutes),
             UndertimeUnpaidLeaveMinutes = undertime.Where(l => l is { IsCoveredByLeave: true, Decision: nameof(CompensationDecisionKind.UnpaidLeave) }).Sum(l => l.Minutes),
             UndertimePenalisedMinutes = live.Where(l => l is { NeedsDecision: false, Decision: nameof(CompensationDecisionKind.Penalise) }).Sum(l => l.Minutes),
             OvertimeCountedMinutes = counted,
@@ -296,6 +328,12 @@ internal static class CompensationCalculator
         periods.Any(p => p is { Kind: ExcusedKind.Holiday, IsWholeDay: true } && p.Overlaps(date, date.AddDays(1)));
 
     public static int Minutes(TimeSpan time) => (int)Math.Round(time.TotalMinutes, MidpointRounding.AwayFromZero);
+
+    /// <summary>The draft that still applies to a line: not on a closed period or a line already covered by leave, and only a choice the line offers now.</summary>
+    private static PayCompensationDraft? DraftOf(CompensationLine line, bool closed, IReadOnlyList<PayCompensationDraft> drafts) =>
+        closed || line.IsCoveredByLeave
+            ? null
+            : drafts.FirstOrDefault(d => d.AttendanceDate.Date == line.Date.Date && d.LineKind.ToString() == line.LineKind && line.AllowedDecisions.Contains(d.Choice));
 
     private static string PunchedText(PayrollAttendanceShift shift)
     {

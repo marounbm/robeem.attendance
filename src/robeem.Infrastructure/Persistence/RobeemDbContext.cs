@@ -42,6 +42,8 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
 
     public DbSet<EmployeeLeave> EmployeeLeaves => Set<EmployeeLeave>();
 
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+
     public DbSet<TimeSchedule> TimeSchedules => Set<TimeSchedule>();
 
     public DbSet<OnDemandTimeSchedule> OnDemandTimeSchedules => Set<OnDemandTimeSchedule>();
@@ -88,6 +90,8 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
 
     public DbSet<PayCompensationDecision> PayCompensationDecisions => Set<PayCompensationDecision>();
 
+    public DbSet<PayCompensationDraft> PayCompensationDrafts => Set<PayCompensationDraft>();
+
     public DbSet<AttendanceSettings> AttendanceSettings => Set<AttendanceSettings>();
 
     public DbSet<AttendanceRuleSet> AttendanceRuleSets => Set<AttendanceRuleSet>();
@@ -124,6 +128,7 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
         async Task DeleteAsync<T>(string name, IQueryable<T> rows) =>
             deleted.Add(new AttendanceDataCount { Name = name, Count = await rows.ExecuteDeleteAsync(cancellationToken) });
 
+        await DeleteAsync("Compensation drafts", PayCompensationDrafts);
         await DeleteAsync("Compensation decisions", PayCompensationDecisions);
         await AttendanceCorrections.ExecuteUpdateAsync(s => s.SetProperty(c => c.CancelsCorrectionId, (int?)null), cancellationToken);
         await DeleteAsync("Corrections", AttendanceCorrections);
@@ -205,6 +210,8 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
         await Step("Employee-id mappings", ExternalEmployeeIdMappings.Where(m => ids.Contains(m.EmployeeId)));
         await Step("Schedule assignments", TimeScheduleEmployees.Where(a => ids.Contains(a.EmployeeId)));
         await Step("Leaves", EmployeeLeaves.Where(l => ids.Contains(l.EmployeeId)));
+        await Step("Leave requests", LeaveRequests.Where(r => ids.Contains(r.EmployeeId)));
+        await Step("Compensation drafts", PayCompensationDrafts.Where(d => ids.Contains(d.EmployeeId)));
         await Step("Compensation decisions", PayCompensationDecisions.Where(d => ids.Contains(d.EmployeeId)));
         await Step("Pay cycles", PayCycles.Where(c => c.EmployeeId != null && ids.Contains(c.EmployeeId.Value)));
         await Step("Pay periods", PayPeriods.Where(p => p.EmployeeId != null && ids.Contains(p.EmployeeId.Value)));

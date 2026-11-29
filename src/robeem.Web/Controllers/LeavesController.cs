@@ -5,7 +5,7 @@ using robeem.Web.Models;
 
 namespace robeem.Web.Controllers;
 
-/// <summary>Employees' leaves: a paged list, and add, change and remove. A leave HR saves counts as approved.</summary>
+/// <summary>Employees' leaves: each employee's balance for the working year, a paged list of the leaves, and add, change and remove. A leave HR saves counts as approved.</summary>
 public sealed class LeavesController : Controller
 {
     private const string StatusMessageKey = "StatusMessage";
@@ -20,8 +20,31 @@ public sealed class LeavesController : Controller
         _employees = employees;
     }
 
+    /// <summary>
+    /// The first page of Leaves: every employee with the days allowed in the working year (January to December), the annual leave taken and the
+    /// days left. A row leads to that employee's leaves, and to adding one.
+    /// </summary>
     [HttpGet]
-    public async Task<IActionResult> Index(int? employeeId, string? search, DateTime? from, DateTime? to, string? type, int page, int pageSize, CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(int? year, string? search, bool includeInactive, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var size = LeaveBalancesViewModel.PageSizes.Contains(pageSize) ? pageSize : LeaveBalancesViewModel.DefaultPageSize;
+        var shown = year is > 0 and < 10000 ? year.Value : DateTime.Today.Year;
+        var result = await _leaves.ListBalancesAsync(shown, search, includeInactive, Math.Max(page, 1), size, cancellationToken);
+        return View(new LeaveBalancesViewModel
+        {
+            Balances = result.Items,
+            Year = shown,
+            Search = search,
+            IncludeInactive = includeInactive,
+            Page = result.Page,
+            PageSize = size,
+            Total = result.Total,
+        });
+    }
+
+    /// <summary>The leaves themselves, a page at a time and newest first, narrowed by employee, dates and type.</summary>
+    [HttpGet]
+    public async Task<IActionResult> All(int? employeeId, string? search, DateTime? from, DateTime? to, string? type, int page, int pageSize, CancellationToken cancellationToken)
     {
         var size = LeavesIndexViewModel.PageSizes.Contains(pageSize) ? pageSize : LeavesIndexViewModel.DefaultPageSize;
         var leaveType = type is not null && LeavesIndexViewModel.LeaveTypes.Contains(type) ? type : null;
@@ -76,7 +99,7 @@ public sealed class LeavesController : Controller
             if (result.Succeeded)
             {
                 TempData[StatusMessageKey] = "The leave was added.";
-                return RedirectToAction(nameof(Index), new { employeeId = model.Input.EmployeeId });
+                return RedirectToAction(nameof(All), new { employeeId = model.Input.EmployeeId });
             }
 
             AddErrors(result);
@@ -128,7 +151,7 @@ public sealed class LeavesController : Controller
             if (result.Succeeded)
             {
                 TempData[StatusMessageKey] = "The leave was updated.";
-                return RedirectToAction(nameof(Index), new { employeeId = model.Input.EmployeeId });
+                return RedirectToAction(nameof(All), new { employeeId = model.Input.EmployeeId });
             }
 
             AddErrors(result);
@@ -149,7 +172,7 @@ public sealed class LeavesController : Controller
         }
 
         TempData[result.Succeeded ? StatusMessageKey : ErrorMessageKey] = result.Succeeded ? "The leave was removed." : result.MessageText;
-        return RedirectToAction(nameof(Index), new { employeeId });
+        return RedirectToAction(nameof(All), new { employeeId });
     }
 
     /// <summary>The employee's number and name are not posted back, so they are read again to redisplay the form.</summary>

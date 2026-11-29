@@ -438,6 +438,28 @@ public sealed class AttendanceRecordServiceTests : AttendanceEngineTestBase
     }
 
     [Fact]
+    public async Task TheOvertimeFilter_FindsTheDaysWithOvertime_AndLeavesThemOutOfTheRest_WhateverTheirStatus()
+    {
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            db.AttendanceDaySummaries.AddRange(
+                new AttendanceDaySummary { EmployeeId = EmployeeId, AttendanceDate = Monday, Status = AttendanceRecordStatus.Approved, TotalOvertimeHours = TimeSpan.FromHours(2) },
+                new AttendanceDaySummary { EmployeeId = EmployeeId, AttendanceDate = Monday.AddDays(1), Status = AttendanceRecordStatus.Approved },
+                new AttendanceDaySummary { EmployeeId = EmployeeId, AttendanceDate = Monday.AddDays(2), Status = AttendanceRecordStatus.PendingReview, TotalOvertimeHours = TimeSpan.FromMinutes(30) });
+            db.SaveChanges();
+        }
+
+        var hr = new ExceptionViewer(900, false, false, true);
+        var withOvertime = await ListAsync(Everything with { Overtime = true }, hr);
+        var rest = await ListAsync(Everything with { Overtime = false }, hr);
+        var pendingWithOvertime = await ListAsync(Everything with { Overtime = true, Status = AttendanceRecordStatus.PendingReview }, hr);
+
+        Assert.Equal([Monday, Monday.AddDays(2)], withOvertime.Select(d => d.AttendanceDate));
+        Assert.Equal([Monday.AddDays(1)], rest.Select(d => d.AttendanceDate));
+        Assert.Equal([Monday.AddDays(2)], pendingWithOvertime.Select(d => d.AttendanceDate));
+    }
+
+    [Fact]
     public async Task TheInferredFilter_FindsTheDaysTheListMarksWithADot_OnlyWhileTheInferredRecordIsTheCurrentOne()
     {
         using (var db = Database.CreateContext(TestDatabase.TenantA))

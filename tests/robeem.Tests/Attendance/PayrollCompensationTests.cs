@@ -101,7 +101,7 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         // Half an hour short, of which 20 minutes (after the 10 minutes' grace) are late and are penalised as such.
         var line = Assert.Single(report.Lines);
         Assert.Equal((CompensationLine.Undertime, 30, 20, 20, true), (line.LineKind, line.Minutes, line.LateMinutes, line.PenaltyMinutes, line.NeedsDecision));
-        Assert.Equal(["Ignore", "Penalise", "PaidLeave", "UnpaidLeave"], line.AllowedDecisions);
+        Assert.Equal(["Ignore", "PaidLeave", "SickLeave", "UnpaidLeave"], line.AllowedDecisions);
         Assert.Equal((30, 30, -30, 0, 30, 20), (report.Summary.UndertimeMinutes, report.Summary.UndertimeRemainingMinutes, report.Summary.BalanceMinutes, report.Summary.OvertimeLineMinutes, report.Summary.DeficitMinutes, report.Summary.PenaltyMinutes));
     }
 
@@ -111,7 +111,10 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         await AddPolicyAsync(p => (p.LateGraceMinutes, p.PayLatePenaltyPercent, p.PayUndertimePenaltyPercent) = (10, 100, 200));
         await WorkAsync("I@08:30,BO@12:00,BI@13:00,O@17:00");
 
-        var decided = await DecideAsync(Line(Monday, CompensationLine.Undertime, "Penalise"));
+        // A line no longer offers Penalise (the screen offers leave); the bulk decision for older callers still penalises.
+        var refused = await DecideAsync(Line(Monday, CompensationLine.Undertime, "Penalise"));
+        Assert.Contains("Penalise is not allowed", refused.Errors.Values.Single());
+        var decided = await DecideAsync(bulk: "Penalise");
 
         Assert.True(decided.Succeeded, string.Join("; ", decided.Errors.Values));
         var report = (await ReportAsync())!;
@@ -169,8 +172,8 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         Assert.Equal(TimeSpan.Zero, db.AttendanceDaySummaries.Single().TotalUndertimeHours);
         var report = (await ReportAsync())!;
         var covered = Assert.Single(report.Lines);
-        Assert.Equal((true, "PaidLeave", 30, false), (covered.IsCoveredByLeave, covered.Decision, covered.Minutes, covered.NeedsDecision));
-        Assert.Equal((30, 0, 0), (report.Summary.UndertimePaidLeaveMinutes, report.Summary.UndertimeRemainingMinutes, report.Summary.BalanceMinutes));
+        Assert.Equal((true, "SickLeave", "Sick", 30, false), (covered.IsCoveredByLeave, covered.Decision, covered.LeaveType, covered.Minutes, covered.NeedsDecision));
+        Assert.Equal((0, 30, 0, 0), (report.Summary.UndertimePaidLeaveMinutes, report.Summary.UndertimeSickLeaveMinutes, report.Summary.UndertimeRemainingMinutes, report.Summary.BalanceMinutes));
     }
 
     [Fact]
@@ -222,7 +225,7 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         var noSuchLine = await DecideAsync(Line(Monday.AddDays(7), CompensationLine.Undertime, "Ignore"));
         var noSuchKind = await DecideAsync(Line(Monday, CompensationLine.Overtime, "Ignore"));
         var notADecision = await DecideAsync(Line(Monday, CompensationLine.Undertime, "Forgive"));
-        var twice = await DecideAsync(Line(Monday, CompensationLine.Undertime, "Ignore"), Line(Monday, CompensationLine.Undertime, "Penalise"));
+        var twice = await DecideAsync(Line(Monday, CompensationLine.Undertime, "Ignore"), Line(Monday, CompensationLine.Undertime, "PaidLeave"));
         var bulkLeave = await DecideAsync(bulk: "PaidLeave");
         var nothing = await DecideAsync();
         var badLeaveType = await DecideAsync(Line(Monday, CompensationLine.Undertime, "PaidLeave", "Unpaid"));
@@ -559,6 +562,150 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         Assert.Null(await Service(Database.CreateContext(TestDatabase.TenantA)).GetReportAsync(9999, null, null, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task ADraft_KeepsTheChoices_ChangesNoTotalAndAddsNoLeave_UntilItIsApproved()
+    {
+        await AddPolicyAsync(p => p.LateGraceMinutes = 10);
+        await WorkAsync("I@08:30,BO@12:00,BI@13:00,O@17:00");
+        var before = (await ReportAsync())!.Summary;
+
+        var saved = await SaveDraftAsync(Line(Monday, CompensationLine.Undertime, "SickLeave"));
+
+        Assert.True(saved.Succeeded, string.Join("; ", saved.Errors.Values));
+        var report = (await ReportAsync())!;
+        var line = Assert.Single(report.Lines);
+        Assert.Equal(("SickLeave", true, null), (line.DraftDecision, line.NeedsDecision, line.Decision));
+        Assert.Equal((before.BalanceMinutes, before.UndertimeRemainingMinutes, before.UndecidedLines), (report.Summary.BalanceMinutes, report.Summary.UndertimeRemainingMinutes, report.Summary.UndecidedLines));
+        Assert.Equal("Pat Payroll", report.DraftSavedByName);
+        Assert.NotNull(report.DraftSavedAt);
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Empty(db.EmployeeLeaves);
+            Assert.Empty(db.PayCompensationDecisions);
+            Assert.Single(db.PayCompensationDrafts);
+        }
+
+        // Saved again, the draft is replaced, and the choices can keep changing.
+        await SaveDraftAsync(Line(Monday, CompensationLine.Undertime, "UnpaidLeave"));
+        Assert.Equal("UnpaidLeave", Assert.Single((await ReportAsync())!.Lines).DraftDecision);
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal("UnpaidLeave", Assert.Single(db.PayCompensationDrafts).Choice);
+        }
+
+        // Approving applies the leave and finishes the draft.
+        var approved = await DecideAsync(Line(Monday, CompensationLine.Undertime, "UnpaidLeave"));
+
+        Assert.True(approved.Succeeded, string.Join("; ", approved.Errors.Values));
+        using var after = Database.CreateContext(TestDatabase.TenantA);
+        Assert.Empty(after.PayCompensationDrafts);
+        Assert.All(after.EmployeeLeaves, l => Assert.Equal(LeaveType.Unpaid, l.LeaveType));
+        Assert.Equal(CompensationDecisionKind.UnpaidLeave, Assert.Single(after.PayCompensationDecisions).Decision);
+        Assert.Null((await ReportAsync())!.DraftSavedAt);
+    }
+
+    [Fact]
+    public async Task ADraft_IsCheckedLikeADecision_CanBeClearedAndIsRefusedOnAClosedPeriod()
+    {
+        await AddPolicyAsync(p => p.LateGraceMinutes = 10);
+        await WorkAsync("I@08:30,BO@12:00,BI@13:00,O@17:00");
+
+        var penalise = await SaveDraftAsync(Line(Monday, CompensationLine.Undertime, "Penalise"));
+        var overtime = await SaveDraftAsync(Line(Monday, CompensationLine.Undertime, "Overtime"));
+        var unknown = await SaveDraftAsync(Line(Monday.AddDays(7), CompensationLine.Undertime, "PaidLeave"));
+
+        Assert.Contains("Penalise is not allowed", penalise.Errors.Values.Single());
+        Assert.Contains("Overtime is not allowed", overtime.Errors.Values.Single());
+        Assert.Contains("no Undertime line", unknown.Errors.Values.Single());
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Empty(db.PayCompensationDrafts);
+        }
+
+        await SaveDraftAsync(Line(Monday, CompensationLine.Undertime, "PaidLeave"));
+        var cleared = await SaveDraftAsync();
+        Assert.True(cleared.Succeeded);
+        Assert.Null(Assert.Single((await ReportAsync())!.Lines).DraftDecision);
+
+        await DecideAsync(Line(Monday, CompensationLine.Undertime, "Ignore"));
+        Assert.True((await CloseAsync()).Succeeded);
+        var closed = await SaveDraftAsync(Line(Monday, CompensationLine.Undertime, "Ignore"));
+        Assert.Contains("closed", closed.Errors.Values.Single());
+    }
+
+    [Fact]
+    public async Task ALineDecidedTheWayItAlreadyIs_IsNotDecidedAgain()
+    {
+        await WorkAsync("I@08:00,BO@12:00,BI@13:00,O@18:00");
+        await DecideAsync(Line(Monday, CompensationLine.Overtime, "Overtime"));
+
+        var again = await DecideAsync(Line(Monday, CompensationLine.Overtime, "Overtime"));
+
+        Assert.True(again.Succeeded);
+        Assert.Equal(0, again.Id);
+        using var db = Database.CreateContext(TestDatabase.TenantA);
+        Assert.Single(db.PayCompensationDecisions);
+    }
+
+    [Fact]
+    public async Task ADayWithNoPunchAtAll_IsUnderTimeToDecide_NotAnExceptionThatBlocksThePeriod_AndALeaveOfTheWholeDaySettlesIt()
+    {
+        Clock.Local = Monday.At(23, 0);
+        await ProcessAsync(Monday);
+        Clock.Local = new DateTime(2026, 11, 5, 10, 0, 0);
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal(AttendanceExceptionType.NoShow, Assert.Single(db.AttendanceExceptions).ExceptionType);
+        }
+
+        var report = (await ReportAsync())!;
+
+        // The scheduled day (08:00-17:00 less the hour's break) is under time, with leave to choose from and nothing else.
+        var line = Assert.Single(report.Lines);
+        Assert.Equal((CompensationLine.Undertime, true, 480, "08:00–17:00", true), (line.LineKind, line.IsAbsent, line.Minutes, line.Scheduled, line.NeedsDecision));
+        Assert.Equal(["PaidLeave", "SickLeave", "UnpaidLeave"], line.AllowedDecisions);
+        Assert.Empty(report.NotReadyDays);
+        Assert.Contains("no punch", report.CannotCloseReason);
+        Assert.Equal((480, 480, -480), (report.Summary.UndertimeMinutes, report.Summary.UndertimeRemainingMinutes, report.Summary.BalanceMinutes));
+
+        var decided = await DecideAsync(Line(Monday, CompensationLine.Undertime, "PaidLeave"));
+
+        Assert.True(decided.Succeeded, string.Join("; ", decided.Errors.Values));
+        using var after = Database.CreateContext(TestDatabase.TenantA);
+        var leave = Assert.Single(after.EmployeeLeaves);
+        Assert.Equal((LeaveType.Annual, false, Monday), (leave.LeaveType, leave.IsPartDay, leave.StartDate));
+        Assert.Equal(AttendanceExceptionStatus.Closed, Assert.Single(after.AttendanceExceptions).Status);
+        var settled = (await ReportAsync())!;
+        var covered = Assert.Single(settled.Lines);
+        Assert.Equal((true, "PaidLeave", 480), (covered.IsCoveredByLeave, covered.Decision, covered.Minutes));
+        Assert.Empty(settled.NotReadyDays);
+        Assert.Equal((480, 0, 0), (settled.Summary.UndertimePaidLeaveMinutes, settled.Summary.UndertimeRemainingMinutes, settled.Summary.BalanceMinutes));
+    }
+
+    [Fact]
+    public async Task ADayWithNoPunchButAnotherOpenException_IsNotUnderTime()
+    {
+        Clock.Local = Monday.At(23, 0);
+        await ProcessAsync(Monday);
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            db.AttendanceExceptions.Add(new AttendanceException
+            {
+                EmployeeId = EmployeeId,
+                AttendanceDate = Monday,
+                ExceptionType = AttendanceExceptionType.InvalidSequence,
+                Status = AttendanceExceptionStatus.Open,
+            });
+            db.SaveChanges();
+        }
+
+        Clock.Local = new DateTime(2026, 11, 5, 10, 0, 0);
+        var report = (await ReportAsync())!;
+
+        Assert.Empty(report.Lines);
+        Assert.Equal([Monday], report.NotReadyDays);
+    }
+
     private static CompensationLineDecision Line(DateTime date, string kind, string decision, string? leaveType = null) =>
         new() { Date = date, LineKind = kind, Decision = decision, LeaveType = leaveType };
 
@@ -636,6 +783,12 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
 
     private Task<SaveResult> DecideAsync(string? bulk) => DecideAsync(bulk, October, []);
 
+    private async Task<SaveResult> SaveDraftAsync(params CompensationLineDecision[] lines)
+    {
+        using var db = Database.CreateContext(TestDatabase.TenantA);
+        return await Service(db).SaveDraftAsync(new CompensationDraftRequest { EmployeeId = EmployeeId, PeriodStart = October, Lines = lines }, _payrollAdminId, CancellationToken.None);
+    }
+
     private async Task<SaveResult> DecideAsync(string? bulk, DateTime periodStart, IReadOnlyList<CompensationLineDecision> lines)
     {
         using var db = Database.CreateContext(TestDatabase.TenantA);
@@ -706,6 +859,7 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
             Leaves(db),
             new PayPeriodService(db, CreateAudit(db, new TestUser(_payrollAdminId))),
             CreateAudit(db, new TestUser(_payrollAdminId)),
-            Clock);
+            Clock,
+            new ScheduleResolutionService(db));
     }
 }

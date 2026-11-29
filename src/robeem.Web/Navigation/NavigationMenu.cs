@@ -16,29 +16,34 @@ public static class NavigationMenu
     public const string Integration = "IntegrationAdministrator";
     public const string Platform = "PlatformAdministrator";
 
+    // What an employee sees of their own record, read only: their attendance, their leaves and the company's holidays. Only for the Employee role.
+    private static readonly NavSection Me = new(
+        "Me",
+        [
+            new NavItem("My attendance", "MyAttendance", "Index", "Your own days and exceptions for a period, with the totals. To read only.", Employee) { NeedsEmployee = true },
+            new NavItem("My leaves", "MyLeaves", "Index", "Your own leaves, newest first. To read only; HR adds and changes them.", Employee) { NeedsEmployee = true },
+            new NavItem("Holidays", "HolidayCalendar", "Index", "The days the whole company does not work. To read only; HR keeps them.", Employee) { NeedsEmployee = true },
+        ]);
+
     private static readonly NavSection People = new(
         "People",
         [
             new NavItem("Employees", "Employees", "Index", "Add and edit employees, their time schedule and their manager.", Hr),
             new NavItem("Time schedules", "TimeSchedules", "Index", "Define the shifts, the weekly pattern and the teams that every day is calculated against.", Hr),
             new NavItem("Holidays", "Holidays", "Index", "The days the whole company does not work; the Lebanese 2026 calendar is there to start with.", Hr),
-            new NavItem("Leaves", "Leaves", "Index", "Time employees are away with approval: whole days or part of a day.", Hr),
+            new NavItem("Leaves", "Leaves", "Index", "Each employee's leave balance for the working year (allowed, taken, left), and the leaves themselves: whole days or part of a day.", Hr),
         ]);
 
-    // Attendance is one screen with two tabs: the calculated days, and the exceptions to settle. The Exceptions tab is not a menu entry of its own.
+    // For managers and HR: an employee has no Attendance or My work menu and reads their own days under Me.
+    // Attendance is one screen with two tabs: the calculated days (which can be narrowed to the days with an open exception), and one employee's days.
+    // There is no Exceptions list: the Exceptions entry is kept only so that its Correct and Accept actions are held to the Attendance roles.
     private static readonly NavSection MyWork = new(
         "My work",
         [
-            new NavItem("Attendance", "Records", "Index", "Calculated days: hours worked, overtime, status and how each was worked out, and the exceptions to settle.", Employee, Manager, Hr) { NeedsEmployee = true },
-            new NavItem("Exceptions", "Exceptions", "Index", "Missing punches and other problems to settle: propose the missing time.", Employee, Manager, Hr) { NeedsEmployee = true, TabOf = "Records" },
+            new NavItem("Attendance", "Records", "Index", "Calculated days: hours worked, overtime, status and how each was worked out, and the exceptions to settle.", Manager, Hr) { NeedsEmployee = true },
+            new NavItem("Exceptions", "Exceptions", "Correct", "Put a day with exceptions right: correct its punches, or accept an exception as it is.", Employee, Manager, Hr) { NeedsEmployee = true, TabOf = "Records" },
+            new NavItem("Leave requests", "LeaveRequests", "Index", "Decide the leaves employees asked for: approving adds the leave to their leaves.", Manager, Hr) { NeedsEmployee = true },
             new NavItem("Approvals", "Approvals", "Index", "Decide the corrections employees asked for, and approve or reject overtime, unscheduled work and incomplete days: one queue.", Manager, Hr) { NeedsEmployee = true },
-        ]);
-
-    // The machines: set one up from the vendor down, see them all, and map their employee ids. The integration is made for a device and has no screen.
-    private static readonly NavSection DevicesSection = new(
-        "Devices",
-        [
-            new NavItem("Devices", "Devices", "Index", "The punch devices of every integration, their time zones, and each device's employee-id mappings.", Integration),
         ]);
 
     // Getting attendance in, and what came in before it becomes a day: a file uploaded, then every punch as received, then as normalized.
@@ -72,7 +77,9 @@ public static class NavigationMenu
             new NavItem("Company pay periods", "PayPeriods", "Index", "Pay periods that apply to every employee at once: create, close and reopen; closing ends payroll extraction of a period for all.", Payroll) { TabOf = "Compensation" },
         ]);
 
+    // Devices are the machines: set one up from the vendor down, see them all, and map their employee ids. The integration is made for a device and has no screen.
     private static readonly NavSection Settings = new("Settings", [new NavItem("Start date", "AttendanceSettings", "Index", "The date the punching started: attendance is not expected, accepted or looked for before it.", Hr),
+            new NavItem("Devices", "Devices", "Index", "The punch devices of every integration, their time zones, and each device's employee-id mappings.", Integration),
             new NavItem("Policies", "Policies", "Index", "Rounding, grace periods, overtime and correction rules: the tenant default and each schedule's own.", Hr),
             new NavItem("Rules", "Rules", "Index", "How a break is read from the punches of a device that sends no break type, and which findings become an exception: see the rules, change them on a draft, publish a new version.", Hr),
         ]);
@@ -88,7 +95,7 @@ public static class NavigationMenu
             new NavItem("Delete all data", "DataReset", "Index", "Delete everything imported or calculated for this tenant so that it can be imported again. The configuration is kept.", Integration),
         ]);
 
-    public static IReadOnlyList<NavSection> Sections { get; } = [People, MyWork, DevicesSection, Transactions, Catalog, PayrollSection, Settings, SystemSection];
+    public static IReadOnlyList<NavSection> Sections { get; } = [Me, MyWork, People, Transactions, PayrollSection, SystemSection, Settings, Catalog];
 
     /// <summary>
     /// The sections the actor may open, each with only the items it may open; empty sections are dropped.

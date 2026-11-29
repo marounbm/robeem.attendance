@@ -54,6 +54,11 @@ public sealed class EmployeeInput
     [Display(Name = "Paid")]
     public string PayBasis { get; set; } = "Scheduled";
 
+    /// <summary>Gets or sets the days of annual leave the employee is allowed in a working year (January to December); <c>null</c> means not set.</summary>
+    [Range(0, 366)]
+    [Display(Name = "Annual leave days")]
+    public decimal? AnnualLeaveDays { get; set; }
+
     /// <summary>Gets or sets the employee's manager; <c>null</c> means none, and HR then decides their attendance corrections.</summary>
     [Display(Name = "Manager")]
     public int? ManagerId { get; set; }

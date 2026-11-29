@@ -25,17 +25,27 @@ public sealed class CompensationDecideForm
     {
         EmployeeId = EmployeeId,
         PeriodStart = PeriodStart.Date,
-        Lines = Lines
-            .Where(l => !string.IsNullOrEmpty(l.Decision))
-            .Select(l => new CompensationLineDecision
-            {
-                Date = l.Date.Date,
-                LineKind = l.LineKind,
-                Decision = l.Decision!,
-                LeaveType = string.IsNullOrEmpty(l.LeaveType) ? null : l.LeaveType,
-                Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim(),
-            })
-            .ToList(),
+        Lines = Decisions(),
         UndecidedUndertime = string.IsNullOrEmpty(UndecidedUndertime) ? null : UndecidedUndertime,
     };
+
+    /// <summary>Gets the draft request: the same lines, saved but not decided.</summary>
+    public CompensationDraftRequest ToDraftRequest() => new()
+    {
+        EmployeeId = EmployeeId,
+        PeriodStart = PeriodStart.Date,
+        Lines = Decisions(),
+    };
+
+    private List<CompensationLineDecision> Decisions() => Lines
+        .Where(l => !string.IsNullOrEmpty(l.Decision))
+        .Select(l => new CompensationLineDecision
+        {
+            Date = l.Date.Date,
+            LineKind = l.LineKind,
+            Decision = l.Decision!,
+            LeaveType = string.IsNullOrEmpty(l.LeaveType) ? null : l.LeaveType,
+            Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim(),
+        })
+        .ToList();
 }

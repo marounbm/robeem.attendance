@@ -13,7 +13,8 @@ public interface IRecordsApiClient
     /// <param name="descending">Whether the sort runs from the highest to the lowest.</param>
     /// <param name="underTime">true: only the days shown as Under timed; false: not those; null: all.</param>
     /// <param name="inferred">true: only the days whose calculation used an inferred punch type; false: not those; null: all.</param>
-    Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, CancellationToken cancellationToken);
+    /// <param name="overtime">true: only the days with overtime; false: not those; null: all.</param>
+    Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, CancellationToken cancellationToken);
 
     /// <summary>Lists the employees whose days the user may see, to filter the list by one of them.</summary>
     Task<IReadOnlyList<EmployeeOption>> ListEmployeeOptionsAsync(CancellationToken cancellationToken);

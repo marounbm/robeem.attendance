@@ -97,11 +97,13 @@ internal static class ScenarioOracle
         var (working, onBreak) = Add(typed);
         var hourly = plan.Kind is PlanKind.HourlySession or PlanKind.HourlyOvernight or PlanKind.HourlySplit;
 
-        // Work on a day with no shift: there is nothing to compare it with, so no rule has anything to say; a person has to look at it
-        // (an employee paid by the hour needs nobody to).
+        // Work on a day with no shift: there is nothing to compare it with, so no rule has anything to say, and all of it is overtime
+        // (it waits for a person only where overtime needs pre-approval). An employee paid by the hour has no schedule to be outside of.
         if (shift is null)
         {
-            return new ExpectedDay(None(), !hourly, true, working, 0);
+            return hourly
+                ? new ExpectedDay(None(), false, true, working, 0)
+                : new ExpectedDay(None(), working > 0 && settings.PreApproval, true, working, working);
         }
 
         var exceptions = None();

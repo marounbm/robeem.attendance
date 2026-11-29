@@ -72,6 +72,7 @@ else
     </div>
 
     <h2 class="h5">Days</h2>
+    <partial name="_SequenceLegend" />
     <div class="card mb-4">
         @if (Model.Days.Count == 0)
         {
@@ -93,10 +94,10 @@ else
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var item in Model.Days)
+                        @foreach (var (item, row) in Model.Days.Select((item, row) => (item, row)))
                         {
                             var resolvable = item.ExceptionCount > 0 && item.IsViewersOwnDay;
-                            <tr>
+                            <tr class="@DisplayFormats.SequenceRow(item, row > 0 ? Model.Days[row - 1] : null)">
                                 <td class="text-nowrap">@DisplayFormats.Date(item.AttendanceDate)</td>
                                 <td class="text-end">@DisplayFormats.Hours(item.TotalWorkingHours)</td>
                                 <td class="text-end">@DisplayFormats.Hours(item.TotalOvertimeHours)</td>

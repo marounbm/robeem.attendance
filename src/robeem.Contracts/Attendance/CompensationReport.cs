@@ -38,6 +38,12 @@ public sealed class CompensationReport
     /// </summary>
     public IReadOnlyList<DateTime> NotReadyDays { get; init; } = Array.Empty<DateTime>();
 
+    /// <summary>Gets when the lines' draft was last saved; null when there is no draft.</summary>
+    public DateTime? DraftSavedAt { get; init; }
+
+    /// <summary>Gets who saved the draft.</summary>
+    public string? DraftSavedByName { get; init; }
+
     public bool CanClose { get; init; }
 
     /// <summary>Gets why the period cannot be closed now; null when it can, or when it already is.</summary>

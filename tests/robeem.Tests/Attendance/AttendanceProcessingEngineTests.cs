@@ -223,7 +223,7 @@ public sealed class AttendanceProcessingEngineTests : AttendanceEngineTestBase
     }
 
     [Fact]
-    public async Task WorkOnADayOff_IsRecordedWithoutAShift_ForReview()
+    public async Task WorkOnADayOff_IsRecordedWithoutAShift_AsOvertime()
     {
         AssignSchedule(StandardDay);
         var sunday = Monday.AddDays(6);
@@ -236,7 +236,10 @@ public sealed class AttendanceProcessingEngineTests : AttendanceEngineTestBase
         var record = db.AttendanceRecords.Single();
         Assert.Null(record.TimeScheduleShiftId);
         Assert.Equal(TimeSpan.FromHours(2), record.WorkingHours);
-        Assert.Equal(AttendanceRecordStatus.PendingReview, record.Status);
+
+        // Nothing was scheduled, so all the work is overtime and there is nothing to review.
+        Assert.Equal(120, record.OvertimeMinutes);
+        Assert.Equal(AttendanceRecordStatus.Approved, record.Status);
     }
 
     [Fact]

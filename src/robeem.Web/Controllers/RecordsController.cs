@@ -154,18 +154,7 @@ public sealed class RecordsController : Controller
     public async Task<IActionResult> Employee(int? employeeId, DateTime? from, DateTime? to, CancellationToken cancellationToken)
     {
         var employees = await _records.ListEmployeeOptionsAsync(cancellationToken);
-        var end = (to ?? DateTime.Today).Date;
-        var start = (from ?? end.AddDays(1 - EmployeeAttendanceViewModel.DefaultRangeDays)).Date;
-        if (start > end)
-        {
-            (start, end) = (end, start);
-        }
-
-        var shortened = (end - start).TotalDays >= EmployeeAttendanceViewModel.MaxRangeDays;
-        if (shortened)
-        {
-            start = end.AddDays(1 - EmployeeAttendanceViewModel.MaxRangeDays);
-        }
+        var (start, end, shortened) = EmployeeAttendanceViewModel.ClampRange(from, to);
 
         // A person with a single choice (an employee, who sees only themselves) does not have to make it.
         var chosen = employeeId is { } id && employees.Any(e => e.Id == id) ? id : employees.Count == 1 ? employees[0].Id : (int?)null;
@@ -174,7 +163,7 @@ public sealed class RecordsController : Controller
         if (chosen is { } employee)
         {
             // The range is short enough for every day to fit on one page of the largest size.
-            days = (await _records.ListAsync(start, end, employee, null, false, 1, 200, RecordSortField.Date, false, null, null, cancellationToken)).Items;
+            days = (await _records.ListAsync(start, end, employee, null, false, 1, 200, RecordSortField.Date, false, null, null, null, cancellationToken)).Items;
             exceptions = (await _exceptions.ListAsync("All", start, end, employee, 200, cancellationToken)).OrderBy(e => e.AttendanceDate).ThenBy(e => e.Id).ToList();
         }
 
@@ -282,7 +271,7 @@ public sealed class RecordsController : Controller
             message.Append(CultureInfo.InvariantCulture, $" Nobody punched at all on {result.DatesWithoutData.Count} working date(s) ({shown}{(result.DatesWithoutData.Count > 5 ? ", …" : string.Empty)}); those are skipped, because the import is more likely to be missing than everyone away.");
         }
 
-        message.Append(" The no-shows are on the Exceptions tab.");
+        message.Append(" The no-shows are in the list below: tick Only days with an open exception.");
         return message.ToString();
     }
 
@@ -310,12 +299,15 @@ public sealed class RecordsController : Controller
         // "Under timed" is an approved day that worked less than scheduled: to the Api, status Approved with the under-time filter on. "Approved" leaves those
         // out, since the list shows them under their own name.
         var underTimed = chosen == RecordsIndexViewModel.UnderTimed;
-        var apiStatus = chosen is "Any" or RecordsIndexViewModel.OpenExceptions or RecordsIndexViewModel.Inferred ? null : underTimed ? "Approved" : chosen;
+        var apiStatus = chosen is "Any" or RecordsIndexViewModel.OpenExceptions or RecordsIndexViewModel.Inferred or RecordsIndexViewModel.Overtime ? null : underTimed ? "Approved" : chosen;
         bool? underTime = underTimed ? true : chosen == "Approved" ? false : null;
 
         // "Inferred" is not a status either: it is the days marked with a dot, whatever their status, and the Api is asked for those.
         bool? inferred = chosen == RecordsIndexViewModel.Inferred ? true : null;
-        return _records.ListAsync(from, to, employeeId, apiStatus, onlyWithExceptions || openExceptions, page, size, field, descending, underTime, inferred, cancellationToken);
+
+        // "Overtime" is not a status either: it is the days with overtime (work over the schedule, or any work on a day off or a holiday), whatever their status.
+        bool? overtime = chosen == RecordsIndexViewModel.Overtime ? true : null;
+        return _records.ListAsync(from, to, employeeId, apiStatus, onlyWithExceptions || openExceptions, page, size, field, descending, underTime, inferred, overtime, cancellationToken);
     }
 
     /// <summary>

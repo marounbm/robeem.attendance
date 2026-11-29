@@ -13,9 +13,13 @@
     {
         <a asp-controller="Records" asp-action="Day" asp-all-route-data="Model.BackToDayValues()" class="btn btn-outline-secondary">Back to the day</a>
     }
+    else if (Model.Form.FromMine)
+    {
+        <a asp-controller="MyAttendance" asp-action="Index" asp-all-route-data="Model.ToMyAttendanceValues()" class="btn btn-outline-secondary">Back to my attendance</a>
+    }
     else
     {
-        <a asp-action="Index" class="btn btn-outline-secondary">Back to exceptions</a>
+        <a asp-controller="Records" asp-action="Index" asp-all-route-data="Model.ToDaysWithExceptionsValues()" class="btn btn-outline-secondary">Back to attendance</a>
     }
 </div>
 
@@ -77,11 +81,22 @@
     <div class="alert alert-info">@day.CannotCorrectReason</div>
 }
 
+@if (!day.IsOnBehalf && day.Punches.Count == 0 && day.Exceptions.Count > 0)
+{
+    <div class="alert alert-secondary d-flex justify-content-between align-items-center" role="status">
+        <span>
+            <strong>No punch was recorded for this day.</strong> If you were away, ask for a leave instead of adding punches: your manager, or HR, decides.
+        </span>
+        <a class="btn btn-sm btn-primary text-nowrap ms-3" asp-controller="MyLeaves" asp-action="Apply" asp-route-date="@day.Date.ToString("yyyy-MM-dd")">Request a leave</a>
+    </div>
+}
+
 <form method="post" asp-action="Correct" id="correction-form" data-required="@string.Join(",", day.RequiredPunches)">
     <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
     <div id="completeness-alert" class="alert alert-danger" role="alert" hidden></div>
     <input type="hidden" name="Date" value="@day.Date.ToString("yyyy-MM-dd")" />
     <input type="hidden" name="FromDay" value="@(Model.Form.FromDay ? "true" : "false")" />
+    <input type="hidden" name="FromMine" value="@(Model.Form.FromMine ? "true" : "false")" />
     @if (Model.List is not null)
     {
         @* The list the day was opened from, so that the day's page still offers the next day of it once the correction is sent. *@
@@ -262,9 +277,13 @@
         {
             <a asp-controller="Records" asp-action="Day" asp-all-route-data="Model.BackToDayValues()" class="btn btn-link">Cancel</a>
         }
+        else if (Model.Form.FromMine)
+        {
+            <a asp-controller="MyAttendance" asp-action="Index" asp-all-route-data="Model.ToMyAttendanceValues()" class="btn btn-link">Cancel</a>
+        }
         else
         {
-            <a asp-action="Index" class="btn btn-link">Cancel</a>
+            <a asp-controller="Records" asp-action="Index" asp-all-route-data="Model.ToDaysWithExceptionsValues()" class="btn btn-link">Cancel</a>
         }
     }
 </form>

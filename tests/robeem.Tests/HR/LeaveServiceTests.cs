@@ -24,6 +24,26 @@ public sealed class LeaveServiceTests : IDisposable
     public void Dispose() => _database.Dispose();
 
     [Fact]
+    public async Task ALeaveList_ForAManager_HoldsOnlyTheirDirectReportsLeaves()
+    {
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            db.Profiles.Single(p => p.Id == _ben).ManagerId = _ada;
+            db.SaveChanges();
+        }
+
+        await CreateAsync(_ada, new DateTime(2026, 8, 3), new DateTime(2026, 8, 3));
+        await CreateAsync(_ben, new DateTime(2026, 8, 4), new DateTime(2026, 8, 4));
+
+        Assert.Equal([_ben], (await Service().ListAsync(Filter(managerId: _ada), CancellationToken.None)).Items.Select(l => l.EmployeeId));
+        Assert.Empty((await Service().ListAsync(Filter(managerId: _ben), CancellationToken.None)).Items);
+
+        // A manager asking for someone who is not their report is answered with nothing.
+        Assert.Empty((await Service().ListAsync(Filter(employeeId: _ada, managerId: _ada), CancellationToken.None)).Items);
+        Assert.Equal(2, (await Service().ListAsync(Filter(), CancellationToken.None)).Total);
+    }
+
+    [Fact]
     public async Task AWholeDayLeave_IsSaved_AndShownWithTheEmployee()
     {
         var result = await CreateAsync(_ada, new DateTime(2026, 8, 3), new DateTime(2026, 8, 7), notes: " Summer ");
@@ -193,8 +213,8 @@ public sealed class LeaveServiceTests : IDisposable
         Assert.Empty((await new LeaveService(other).ListAsync(Filter(), CancellationToken.None)).Items);
     }
 
-    private static LeaveFilter Filter(int? employeeId = null, string? search = null, DateTime? from = null, DateTime? to = null, string? type = null, int page = 1, int pageSize = 20) =>
-        new(employeeId, search, from, to, type, page, pageSize);
+    private static LeaveFilter Filter(int? employeeId = null, string? search = null, DateTime? from = null, DateTime? to = null, string? type = null, int page = 1, int pageSize = 20, int? managerId = null) =>
+        new(employeeId, search, from, to, type, page, pageSize, managerId);
 
     private static LeaveInput Input(int employeeId, DateTime start, DateTime end, string type, (string? From, string? To)? part, string? notes) => new()
     {

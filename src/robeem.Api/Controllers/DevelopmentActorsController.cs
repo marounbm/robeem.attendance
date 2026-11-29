@@ -36,7 +36,8 @@ public sealed class DevelopmentActorsController : ControllerBase
         }
 
         var employees = await _employees.ListManagerOptionsAsync(null, cancellationToken);
-        return Ok(employees.Select(e => new ActorOption { Id = e.Id, Name = e.Name }).ToList());
+        var managers = (await _employees.ListManagerIdsAsync(cancellationToken)).ToHashSet();
+        return Ok(employees.Select(e => new ActorOption { Id = e.Id, Name = e.Name, IsManager = managers.Contains(e.Id) }).ToList());
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using robeem.Contracts.Attendance;
 
 namespace robeem.Web.Models;
 
@@ -11,6 +12,21 @@ public static class DisplayFormats
         var total = (int)Math.Round(duration.TotalMinutes);
         return $"{total / 60}:{Math.Abs(total % 60):00}";
     }
+
+    /// <summary>
+    /// The classes of a day's row in a list of days, so that each sequence of the employee's schedule (a week for the Standard Week) has its own shade and
+    /// the next one the other: <c>seq-even</c> or <c>seq-odd</c>, and <c>seq-start</c> too when the row before is the same employee's last day of the
+    /// sequence before. A list that is not in date order, or mixes employees, is still shaded by sequence, and gets a line only where it shows a change.
+    /// </summary>
+    public static string SequenceRow(RecordDayListItem item, RecordDayListItem? previous)
+    {
+        var shade = item.SequenceNumber % 2 == 0 ? "seq-even" : "seq-odd";
+        return previous is not null && previous.EmployeeId == item.EmployeeId && previous.SequenceNumber != item.SequenceNumber ? shade + " seq-start" : shade;
+    }
+
+    /// <summary>Writes a number of days of leave: <c>12</c>, <c>12.5</c> or <c>0.38</c>, and <c>—</c> for none set.</summary>
+    public static string Days(decimal? days) =>
+        days is { } value ? value.ToString("0.##", CultureInfo.InvariantCulture) : "—";
 
     /// <summary>Writes minutes as hours and minutes, e.g. 83 as <c>1:23</c>.</summary>
     public static string Minutes(int minutes) => Hours(TimeSpan.FromMinutes(minutes));

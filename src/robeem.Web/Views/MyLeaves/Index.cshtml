@@ -1,0 +1,115 @@
+@model MyLeavesViewModel
+@{
+    ViewData["Title"] = "My leaves";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">My leaves</h1>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" asp-action="Requests">My requests</a>
+        <a class="btn btn-primary" asp-action="Apply">Request a leave</a>
+    </div>
+</div>
+
+<p class="text-muted">
+    Your own leaves, newest first@(Model.EmployeeName is null ? string.Empty : " (" + Model.EmployeeName + ")"). A leave is approved when HR saves it or when
+    your manager approves your request, and on a leave day you are not expected, so a day without punches is not a no-show. To add a leave, request it:
+    your manager, or HR, decides.
+</p>
+
+<partial name="_StatusMessage" />
+
+@if (Model.Balance is { } balance)
+{
+    <div class="d-flex align-items-center gap-2 mb-2">
+        <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-year="@(Model.Year - 1)" aria-label="The year before">« @(Model.Year - 1)</a>
+        <span class="fw-semibold">Working year @Model.Year <span class="text-muted fw-normal small">(@Model.Year-01-01 to @Model.Year-12-31)</span></span>
+        <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-year="@(Model.Year + 1)" aria-label="The year after">@(Model.Year + 1) »</a>
+    </div>
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">Allowed</div><div class="fs-5">@DisplayFormats.Days(balance.AllowedDays)</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">Taken</div><div class="fs-5">@DisplayFormats.Days(balance.TakenDays)</div></div></div></div>
+        <div class="col-6 col-md-3">
+            <div class="card"><div class="card-body py-2">
+                <div class="small text-muted">Left</div>
+                <div class="fs-5 @(balance.RemainingDays < 0 ? "text-danger" : null)">@DisplayFormats.Days(balance.RemainingDays)</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">Other leave (sick, unpaid, other)</div><div class="fs-5">@DisplayFormats.Days(balance.OtherLeaveDays)</div></div></div></div>
+    </div>
+    @if (balance.AllowedDays is null)
+    {
+        <p class="small text-muted">No annual allowance is set for you yet; HR sets it on your employee page.</p>
+    }
+}
+
+<form method="get" asp-action="Index" class="row g-2 align-items-end mb-3">
+    <input type="hidden" name="year" value="@Model.Year" />
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="from">From</label>
+        <input type="date" id="from" name="from" value="@Model.From?.ToString("yyyy-MM-dd")" class="form-control" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="to">To</label>
+        <input type="date" id="to" name="to" value="@Model.To?.ToString("yyyy-MM-dd")" class="form-control" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="type">Type</label>
+        <select id="type" name="type" class="form-select">
+            <option value="">All</option>
+            @foreach (var type in MyLeavesViewModel.LeaveTypes)
+            {
+                <option value="@type" selected="@(type == Model.LeaveType)">@type</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="pageSize">Per page</label>
+        <select id="pageSize" name="pageSize" class="form-select" title="Per page">
+            @foreach (var size in MyLeavesViewModel.PageSizes)
+            {
+                <option value="@size" selected="@(size == Model.PageSize)">@size per page</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-secondary">Filter</button>
+    </div>
+</form>
+
+<div class="card">
+    @if (Model.Leaves.Count == 0)
+    {
+        <div class="card-body text-muted">No leaves found.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Type</th>
+                        <th scope="col">First day</th>
+                        <th scope="col">Last day</th>
+                        <th scope="col">Hours</th>
+                        <th scope="col">Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var leave in Model.Leaves)
+                    {
+                        <tr>
+                            <td>@leave.LeaveType</td>
+                            <td class="text-nowrap">@DisplayFormats.Date(leave.StartDate)</td>
+                            <td class="text-nowrap">@DisplayFormats.Date(leave.EndDate)</td>
+                            <td class="text-nowrap">@(leave.IsPartDay ? $"{leave.StartTime}–{leave.EndTime}" : "Whole day")</td>
+                            <td>@leave.Notes</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<partial name="_Pager" model="Model.Pager" />

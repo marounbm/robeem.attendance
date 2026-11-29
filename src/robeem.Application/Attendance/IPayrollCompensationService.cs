@@ -51,6 +51,14 @@ public interface IPayrollCompensationService
     Task<SaveResult> DecideAsync(CompensationDecisionRequest request, int decidedById, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Saves the choices of an employee's pay period as a draft, so the work can be left and taken up again: it replaces the period's earlier
+    /// draft (an empty request clears it), is checked line by line as a decision is, and is refused for a closed period. A draft is not a
+    /// decision: it adds no leave and changes no total until the lines are approved with <see cref="DecideAsync"/>, which finishes it.
+    /// The id of the result is the number of lines kept.
+    /// </summary>
+    Task<SaveResult> SaveDraftAsync(CompensationDraftRequest request, int savedById, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Closes the employee's pay period. Refused while the period has not ended, while the employee has days with attendance data that are
     /// not ready for payroll (an unsettled exception, a day to review, an unapproved day), and when it is already closed.
     /// </summary>

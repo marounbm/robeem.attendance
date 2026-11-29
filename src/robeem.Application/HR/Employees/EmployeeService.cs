@@ -108,6 +108,7 @@ public sealed class EmployeeService : IEmployeeService
             TerminationDate = profile.TerminationDate,
             IsActive = profile.IsActive,
             PayBasis = profile.PayBasis.ToString(),
+            AnnualLeaveDays = profile.AnnualLeaveDays,
             ManagerId = profile.ManagerId,
             TimeScheduleId = scheduleId,
         };
@@ -126,6 +127,14 @@ public sealed class EmployeeService : IEmployeeService
 
         return rows.Select(p => new ManagerOption { Id = p.Id, Name = $"{p.FirstName} {p.LastName} ({p.EmployeeNumber})" }).ToList();
     }
+
+    public async Task<IReadOnlyList<int>> ListManagerIdsAsync(CancellationToken cancellationToken) =>
+        await _db.Profiles
+            .AsNoTracking()
+            .Where(p => p.IsActive && p.ManagerId != null)
+            .Select(p => p.ManagerId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<EmployeeLookupItem>> LookupAsync(string? search, CancellationToken cancellationToken)
     {
@@ -248,6 +257,7 @@ public sealed class EmployeeService : IEmployeeService
         profile.TerminationDate = input.TerminationDate?.Date;
         profile.IsActive = input.IsActive;
         profile.PayBasis = Enum.TryParse<PayBasis>(input.PayBasis, out var payBasis) ? payBasis : PayBasis.Scheduled;
+        profile.AnnualLeaveDays = input.AnnualLeaveDays;
         profile.ManagerId = input.ManagerId;
         profile.Title = profile.FullName;
     }
@@ -266,6 +276,11 @@ public sealed class EmployeeService : IEmployeeService
         if (!EmployeeInput.PayBases.Contains(input.PayBasis, StringComparer.Ordinal))
         {
             errors[nameof(EmployeeInput.PayBasis)] = $"Choose one of: {string.Join(", ", EmployeeInput.PayBases)}.";
+        }
+
+        if (input.AnnualLeaveDays is { } leaveDays && (leaveDays < 0 || leaveDays > 366 || leaveDays * 2 != decimal.Truncate(leaveDays * 2)))
+        {
+            errors[nameof(EmployeeInput.AnnualLeaveDays)] = "Enter a number of days from 0 to 366, in whole or half days.";
         }
 
         if (await IsEmployeeNumberTakenAsync(input.EmployeeNumber, existingId, cancellationToken))

@@ -21,14 +21,14 @@ public sealed class RecordsWebTests
         var handler = new StubHttpHandler(HttpStatusCode.OK, """{"items":[],"total":0,"page":1,"pageSize":25}""");
         var client = new RecordsApiClient(handler.CreateClient());
 
-        await client.ListAsync(null, null, null, null, false, 1, 25, RecordSortField.Date, false, null, null, CancellationToken.None);
-        await client.ListAsync(new DateTime(2026, 10, 1, 14, 30, 0), new DateTime(2026, 10, 31), 12, "PendingReview", true, 3, 50, RecordSortField.Worked, true, true, true, CancellationToken.None);
+        await client.ListAsync(null, null, null, null, false, 1, 25, RecordSortField.Date, false, null, null, null, CancellationToken.None);
+        await client.ListAsync(new DateTime(2026, 10, 1, 14, 30, 0), new DateTime(2026, 10, 31), 12, "PendingReview", true, 3, 50, RecordSortField.Worked, true, true, true, true, CancellationToken.None);
 
         var day = new StubHttpHandler(HttpStatusCode.OK, """{"employeeId":7,"employeeName":"Ada Lovelace","processed":true,"versions":[{"id":3,"version":2,"isCurrent":true,"workingHours":"08:00:00"}]}""");
         var detail = await new RecordsApiClient(day.CreateClient()).GetDayAsync(7, new DateTime(2026, 10, 5, 9, 0, 0), CancellationToken.None);
 
         Assert.Equal(
-            ["/api/attendance/records?page=1&pageSize=25", "/api/attendance/records?page=3&pageSize=50&from=2026-10-01&to=2026-10-31&employeeId=12&status=PendingReview&onlyWithExceptions=true&sort=Worked&descending=true&underTime=true&inferred=true"],
+            ["/api/attendance/records?page=1&pageSize=25", "/api/attendance/records?page=3&pageSize=50&from=2026-10-01&to=2026-10-31&employeeId=12&status=PendingReview&onlyWithExceptions=true&sort=Worked&descending=true&underTime=true&inferred=true&overtime=true"],
             handler.Requests.Select(r => r.RequestUri!.PathAndQuery));
         Assert.Equal("/api/attendance/records/7/2026-10-05", day.Requests.Single().RequestUri!.PathAndQuery);
         Assert.Equal(TimeSpan.FromHours(8), Assert.Single(detail!.Versions).WorkingHours);
@@ -40,7 +40,7 @@ public sealed class RecordsWebTests
         var page = new StubHttpHandler(HttpStatusCode.OK, """{"items":[{"employeeId":7,"employeeName":"Ada Lovelace"}],"total":61,"page":2,"pageSize":25}""");
         var options = new StubHttpHandler(HttpStatusCode.OK, """[{"id":7,"name":"Ada Lovelace (E-1)"}]""");
 
-        var result = await new RecordsApiClient(page.CreateClient()).ListAsync(null, null, null, null, false, 2, 25, RecordSortField.Date, false, null, null, CancellationToken.None);
+        var result = await new RecordsApiClient(page.CreateClient()).ListAsync(null, null, null, null, false, 2, 25, RecordSortField.Date, false, null, null, null, CancellationToken.None);
         var employees = await new RecordsApiClient(options.CreateClient()).ListEmployeeOptionsAsync(CancellationToken.None);
 
         Assert.Equal((61, 2, 25, 3), (result.Total, result.Page, result.PageSize, result.PageCount));
@@ -170,24 +170,25 @@ public sealed class RecordsWebTests
     }
 
     [Theory]
-    [InlineData("UnderTimed", "Approved", true, null)]
-    [InlineData("Approved", "Approved", false, null)]
-    [InlineData("PendingReview", "PendingReview", null, null)]
-    [InlineData("Inferred", null, null, true)]
-    [InlineData("Any", null, null, null)]
-    public async Task TheStatusFilter_AsksForUnderTimedAndInferredDaysByTheirOwnFilters_AndApprovedLeavesTheUnderTimedOut(string chosen, string? status, bool? underTime, bool? inferred)
+    [InlineData("UnderTimed", "Approved", true, null, null)]
+    [InlineData("Approved", "Approved", false, null, null)]
+    [InlineData("PendingReview", "PendingReview", null, null, null)]
+    [InlineData("Inferred", null, null, true, null)]
+    [InlineData("Overtime", null, null, null, true)]
+    [InlineData("Any", null, null, null, null)]
+    public async Task TheStatusFilter_AsksForUnderTimedInferredAndOvertimeDaysByTheirOwnFilters_AndApprovedLeavesTheUnderTimedOut(string chosen, string? status, bool? underTime, bool? inferred, bool? overtime)
     {
         var records = new FakeRecords();
 
         await Controller(records, ["HRAdministrator"]).Index(chosen, null, null, false, null, 1, 20, null, null, CancellationToken.None);
 
-        Assert.Equal((status, underTime, inferred), (records.StatusAsked, records.UnderTimeAsked, records.InferredAsked));
+        Assert.Equal((status, underTime, inferred, overtime), (records.StatusAsked, records.UnderTimeAsked, records.InferredAsked, records.OvertimeAsked));
     }
 
     [Fact]
-    public void TheStatusFilter_OffersInferred_AndTheOpenExceptionsAndTheOtherChoicesToo()
+    public void TheStatusFilter_OffersOvertimeAndInferred_AndTheOpenExceptionsAndTheOtherChoicesToo()
     {
-        Assert.Equal(["Any", "OpenExceptions", "PendingReview", "Approved", "UnderTimed", "Inferred", "Rejected"], RecordsIndexViewModel.Statuses);
+        Assert.Equal(["Any", "OpenExceptions", "PendingReview", "Approved", "UnderTimed", "Overtime", "Inferred", "Rejected"], RecordsIndexViewModel.Statuses);
         Assert.Equal("Inferred", DisplayFormats.Words(RecordsIndexViewModel.Inferred));
     }
 
@@ -451,11 +452,12 @@ public sealed class RecordsWebTests
     }
 
     [Fact]
-    public void TheAttendanceScreen_IsForEmployeesManagersAndHr()
+    public void TheAttendanceScreen_IsForManagersAndHr_NotForAnEmployeeWhoReadsTheirOwnUnderMe()
     {
         string[] Controllers(params string[] roles) => NavigationMenu.For(new FakeActor(roles)).SelectMany(s => s.Items).Select(i => i.Controller).ToArray();
 
-        Assert.Contains("Records", Controllers("Employee"));
+        Assert.DoesNotContain("Records", Controllers("Employee"));
+        Assert.Contains("MyAttendance", Controllers("Employee"));
         Assert.Contains("Records", Controllers("Manager"));
         Assert.Contains("Records", Controllers("HRAdministrator"));
         Assert.DoesNotContain("Records", Controllers("PayrollAdministrator", "IntegrationAdministrator"));
@@ -527,6 +529,104 @@ public sealed class RecordsWebTests
 
         Assert.Equal((true, new DateTime(2026, 10, 31), new DateTime(2026, 10, 31).AddDays(-91)), (cut.RangeShortened, cut.To, cut.From));
         Assert.Equal((false, new DateTime(2026, 10, 1), new DateTime(2026, 10, 31)), (swapped.RangeShortened, swapped.From, swapped.To));
+    }
+
+    [Fact]
+    public async Task MyAttendance_ShowsTheSignedInEmployeesOwnDays_NotWhoeverTheApiOffers()
+    {
+        // The actor is employee 1; the Api also offers 12 (an HR user is offered everyone), who must not be shown.
+        var records = new FakeRecords { Days = [new RecordDayListItem { EmployeeId = 1, AttendanceDate = new DateTime(2026, 8, 17), TotalWorkingHours = TimeSpan.FromHours(8) }] };
+        var exceptions = new FakeExceptions { Items = [new ExceptionListItem { Id = 5, Status = "Open" }] };
+        var controller = new MyAttendanceController(records, exceptions, new FakeActor(["Employee"]));
+
+        var model = (EmployeeAttendanceViewModel)((ViewResult)await controller.Index(null, null, CancellationToken.None)).Model!;
+
+        Assert.Equal(1, model.EmployeeId);
+        Assert.Equal((1, 200, null), (records.EmployeeId, records.PageSizeAsked, records.Status));
+        Assert.Equal(("All", 1), (exceptions.StatusAsked, exceptions.EmployeeAsked));
+        Assert.Equal((1, 1, TimeSpan.FromHours(8)), (model.Days.Count, model.OpenExceptions, model.TotalWorked));
+    }
+
+    [Fact]
+    public async Task MyAttendance_StartsOnTheLatestMonthThatHasADay_Whole()
+    {
+        var records = new FakeRecords { Days = [new RecordDayListItem { EmployeeId = 1, AttendanceDate = new DateTime(2026, 2, 11) }] };
+        var controller = new MyAttendanceController(records, new FakeExceptions(), new FakeActor(["Employee"]));
+
+        var model = (EmployeeAttendanceViewModel)((ViewResult)await controller.Index(null, null, CancellationToken.None)).Model!;
+
+        Assert.Equal((new DateTime(2026, 2, 1), new DateTime(2026, 2, 28), false), (model.From, model.To, model.RangeShortened));
+        Assert.Equal(2, records.ListCalls);
+    }
+
+    [Fact]
+    public async Task MyAttendance_StartsOnTheLast30Days_WhenNoDayWasCalculatedYet_AndDatesAskedForAreKept()
+    {
+        var none = new MyAttendanceController(new FakeRecords(), new FakeExceptions(), new FakeActor(["Employee"]));
+        var model = (EmployeeAttendanceViewModel)((ViewResult)await none.Index(null, null, CancellationToken.None)).Model!;
+        Assert.Equal((DateTime.Today.AddDays(-29), DateTime.Today), (model.From, model.To));
+
+        var records = new FakeRecords { Days = [new RecordDayListItem { EmployeeId = 1, AttendanceDate = new DateTime(2026, 8, 17) }] };
+        var asked = (EmployeeAttendanceViewModel)((ViewResult)await new MyAttendanceController(records, new FakeExceptions(), new FakeActor(["Employee"]))
+            .Index(new DateTime(2026, 5, 1), new DateTime(2026, 5, 31), CancellationToken.None)).Model!;
+
+        Assert.Equal((new DateTime(2026, 5, 1), new DateTime(2026, 5, 31)), (asked.From, asked.To));
+        Assert.Equal(1, records.ListCalls);
+    }
+
+    [Fact]
+    public async Task MyAttendance_CutsALongRange_LikeTheEmployeePage()
+    {
+        var controller = new MyAttendanceController(new FakeRecords(), new FakeExceptions(), new FakeActor(["Employee"]));
+
+        var model = (EmployeeAttendanceViewModel)((ViewResult)await controller.Index(new DateTime(2026, 1, 1), new DateTime(2026, 10, 31), CancellationToken.None)).Model!;
+
+        Assert.Equal((true, new DateTime(2026, 10, 31).AddDays(-91)), (model.RangeShortened, model.From));
+    }
+
+    [Fact]
+    public void TheMeSection_IsForTheEmployeeRoleOnly_AndHoldsTheThreeReadOnlyScreens()
+    {
+        string[] Screens(params string[] roles) =>
+            NavigationMenu.For(new FakeActor(roles)).SelectMany(s => s.Items).Select(i => i.Controller).ToArray();
+
+        Assert.Equal(["MyAttendance", "MyLeaves", "HolidayCalendar"], NavigationMenu.For(new FakeActor(["Employee"])).Single(s => s.Title == "Me").Items.Select(i => i.Controller));
+        Assert.DoesNotContain("MyAttendance", Screens("Manager"));
+        Assert.DoesNotContain("MyLeaves", Screens("HRAdministrator"));
+        Assert.DoesNotContain("HolidayCalendar", Screens("Manager", "HRAdministrator"));
+    }
+
+    [Fact]
+    public void ADaysRow_IsShadedBySequence_AndGetsALineWhereTheSameEmployeesNextSequenceBegins()
+    {
+        var sunday = new RecordDayListItem { EmployeeId = 1, SequenceNumber = 100 };
+        var monday = new RecordDayListItem { EmployeeId = 1, SequenceNumber = 101 };
+        var tuesday = new RecordDayListItem { EmployeeId = 1, SequenceNumber = 101 };
+        var other = new RecordDayListItem { EmployeeId = 2, SequenceNumber = 100 };
+
+        Assert.Equal("seq-even", DisplayFormats.SequenceRow(sunday, null));
+        Assert.Equal("seq-odd seq-start", DisplayFormats.SequenceRow(monday, sunday));
+        Assert.Equal("seq-odd", DisplayFormats.SequenceRow(tuesday, monday));
+
+        // Another employee's row is not the end of this one's sequence, so no line, only the shade.
+        Assert.Equal("seq-even", DisplayFormats.SequenceRow(other, tuesday));
+    }
+
+    [Fact]
+    public void AnEmployee_HasNoAttendanceOrMyWorkMenu_ButAManagerAndHrKeepThem()
+    {
+        List<NavSection> Sections(params string[] roles) => NavigationMenu.For(new FakeActor(roles)).ToList();
+
+        var employee = Sections("Employee");
+        Assert.DoesNotContain(employee, s => s.Title == "My work");
+        Assert.DoesNotContain(employee.SelectMany(s => s.Items), i => i.Controller is "Records" or "Approvals");
+
+        var manager = Sections("Employee", "Manager");
+        Assert.Equal(["Records", "LeaveRequests", "Approvals"], manager.Single(s => s.Title == "My work").Items.Select(i => i.Controller));
+
+        var hr = Sections("HRAdministrator");
+        Assert.Equal(["Records", "LeaveRequests", "Approvals"], hr.Single(s => s.Title == "My work").Items.Select(i => i.Controller));
+        Assert.DoesNotContain(employee.SelectMany(s => s.Items), i => i.Controller == "LeaveRequests");
     }
 
     private static List<RecordDayListItem> ListOfDays(int count) =>
@@ -614,6 +714,8 @@ public sealed class RecordsWebTests
 
         public bool? InferredAsked { get; private set; }
 
+        public bool? OvertimeAsked { get; private set; }
+
         public string? StatusAsked { get; private set; }
 
         public int Total { get; set; }
@@ -629,9 +731,9 @@ public sealed class RecordsWebTests
         /// <summary>Gets or sets every day of the list, served page by page; when null, <see cref="Days"/> answers every page.</summary>
         public List<RecordDayListItem>? WholeList { get; set; }
 
-        public Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, CancellationToken cancellationToken)
+        public Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, CancellationToken cancellationToken)
         {
-            (SortAsked, DescendingAsked, UnderTimeAsked, StatusAsked, InferredAsked) = (sort, descending, underTime, status, inferred);
+            (SortAsked, DescendingAsked, UnderTimeAsked, StatusAsked, InferredAsked, OvertimeAsked) = (sort, descending, underTime, status, inferred, overtime);
             (From, Status, OnlyWithExceptions, EmployeeId) = (from, status, onlyWithExceptions, employeeId);
             (PageAsked, PageSizeAsked) = (page, pageSize);
             ListCalls++;

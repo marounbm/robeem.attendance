@@ -52,11 +52,11 @@
         <strong>@report.NotReadyDays.Count day(s) of this period are not ready for payroll</strong> and are not in the report below:
         @string.Join(", ", report.NotReadyDays.Select(d => d.ToString("yyyy-MM-dd")))
         — an exception to settle, a day to review or approve. The period can't be closed until they are settled
-        (<a asp-controller="Exceptions" asp-action="Index">Exceptions</a>, <a asp-controller="Approvals" asp-action="Index">Approvals</a>).
+        (<a asp-controller="Records" asp-action="Index" asp-route-onlyWithExceptions="true" asp-route-employeeId="@report.EmployeeId" asp-route-from="@report.PeriodStart.ToString("yyyy-MM-dd")" asp-route-to="@report.PeriodEnd.ToString("yyyy-MM-dd")">Exceptions</a>, <a asp-controller="Approvals" asp-action="Index">Approvals</a>).
     </div>
 }
 
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3" id="compensation-summary" data-leave-paid="@s.UndertimePaidLeaveMinutes" data-leave-sick="@s.UndertimeSickLeaveMinutes" data-leave-unpaid="@s.UndertimeUnpaidLeaveMinutes" data-penalty="@s.PenaltyMinutes">
     <div class="col-lg-4">
         <div class="card h-100">
             <div class="card-header">Before the decisions</div>
@@ -71,14 +71,13 @@
     </div>
     <div class="col-lg-4">
         <div class="card h-100">
-            <div class="card-header">The decisions</div>
+            <div class="card-header d-flex justify-content-between"><span>Leaves applied</span><span class="badge text-bg-warning d-none" id="preview-badge">Preview</span></div>
             <ul class="list-group list-group-flush">
-                <li class="list-group-item d-flex justify-content-between"><span>Overtime accepted</span><span>@DisplayFormats.Minutes(s.OvertimeAcceptedMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Overtime ignored</span><span>@DisplayFormats.Minutes(s.OvertimeIgnoredMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Under time ignored</span><span>@DisplayFormats.Minutes(s.UndertimeIgnoredMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Under time, paid leave</span><span>@DisplayFormats.Minutes(s.UndertimePaidLeaveMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Under time, unpaid leave</span><span>@DisplayFormats.Minutes(s.UndertimeUnpaidLeaveMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Under time, penalised</span><span>@DisplayFormats.Minutes(s.UndertimePenalisedMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Paid leave</span><span data-live="leave-paid">@DisplayFormats.Minutes(s.UndertimePaidLeaveMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Sick leave</span><span data-live="leave-sick">@DisplayFormats.Minutes(s.UndertimeSickLeaveMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Unpaid leave</span><span data-live="leave-unpaid">@DisplayFormats.Minutes(s.UndertimeUnpaidLeaveMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Overtime ignored</span><span data-live="overtime-ignored">@DisplayFormats.Minutes(s.OvertimeIgnoredMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Under time ignored</span><span data-live="undertime-ignored">@DisplayFormats.Minutes(s.UndertimeIgnoredMinutes)</span></li>
             </ul>
         </div>
     </div>
@@ -86,9 +85,9 @@
         <div class="card h-100">
             <div class="card-header">After the decisions</div>
             <ul class="list-group list-group-flush">
-                <li class="list-group-item d-flex justify-content-between"><span>Overtime counted</span><span>@DisplayFormats.Minutes(s.OvertimeCountedMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Under time remaining</span><span>@DisplayFormats.Minutes(s.UndertimeRemainingMinutes)</span></li>
-                <li class="list-group-item d-flex justify-content-between fw-semibold"><span>Balance (overtime − under time)</span><span>@DisplayFormats.SignedMinutes(s.BalanceMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Overtime added</span><span data-live="overtime-counted">@DisplayFormats.Minutes(s.OvertimeCountedMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between"><span>Under time remaining</span><span data-live="undertime-remaining">@DisplayFormats.Minutes(s.UndertimeRemainingMinutes)</span></li>
+                <li class="list-group-item d-flex justify-content-between fw-semibold"><span>Balance (overtime − under time)</span><span data-live="balance">@DisplayFormats.SignedMinutes(s.BalanceMinutes)</span></li>
                 <li class="list-group-item d-flex justify-content-between"><span>Penalties accumulated</span><span>@s.PenaltyMinutes min</span></li>
                 <li class="list-group-item d-flex justify-content-between"><span>Lines still to decide</span><span>@s.UndecidedLines</span></li>
             </ul>
@@ -129,7 +128,7 @@
                     <tbody>
                         @foreach (var line in report.Lines)
                         {
-                            <tr class="@(line.NeedsDecision ? "table-warning" : null)">
+                            <tr class="@(line.NeedsDecision ? "table-warning" : null)" data-line-kind="@line.LineKind" data-minutes="@line.Minutes" data-placeable="@line.LeavePlaceableMinutes">
                                 <td class="text-nowrap"><a asp-controller="Records" asp-action="Day" asp-route-employeeId="@report.EmployeeId" asp-route-date="@line.Date.ToString("yyyy-MM-dd")">@DisplayFormats.Date(line.Date)</a></td>
                                 <td>
                                     @if (line.LineKind == CompensationLine.Overtime)
@@ -139,6 +138,10 @@
                                     else if (line.LineKind == CompensationLine.Undertime)
                                     {
                                         <span class="badge text-bg-danger">Under time</span>
+                                        @if (line.IsAbsent)
+                                        {
+                                            <span class="badge text-bg-dark" title="Scheduled, and no punch all day. Decided here instead of as an exception.">No punch</span>
+                                        }
                                     }
                                     else
                                     {
@@ -171,30 +174,29 @@
                                     {
                                         <span class="small text-muted">Offsets the overtime (not decided)</span>
                                     }
+
+                                    @if (line.DraftDecision is not null)
+                                    {
+                                        <div><span class="badge text-bg-warning" title="Saved as a draft: not applied until you approve">Draft: @Words(line.DraftDecision)</span></div>
+                                    }
                                 </td>
-                                <td style="min-width: 17rem;">
+                                <td style="min-width: 15rem;">
                                     @if (line.AllowedDecisions.Count > 0)
                                     {
+                                        // What the choice starts as: the draft, else the decision in force, else the default (overtime counts; under time is paid leave).
+                                        // Under time can always be ignored; the other choices are the leaves that can be placed on it.
+                                        var shown = line.AllowedDecisions.ToList();
+                                        var preferred = new[] { line.DraftDecision, line.NeedsDecision ? null : line.Decision, line.LineKind == CompensationLine.Overtime ? "Overtime" : "PaidLeave" };
+                                        var start = preferred.FirstOrDefault(c => c is not null && shown.Contains(c)) ?? shown[0];
                                         <input type="hidden" name="Lines[@index].Date" value="@line.Date.ToString("yyyy-MM-dd")" />
                                         <input type="hidden" name="Lines[@index].LineKind" value="@line.LineKind" />
-                                        <select name="Lines[@index].Decision" class="form-select form-select-sm decision-choice" aria-label="Decision for @line.LineKind of @line.Date.ToString("yyyy-MM-dd")">
-                                            <option value="">Leave as it is</option>
-                                            @foreach (var allowed in line.AllowedDecisions)
+                                        <select name="Lines[@index].Decision" class="form-select form-select-sm decision-choice" data-start="@start" aria-label="Decision for @line.LineKind of @line.Date.ToString("yyyy-MM-dd")">
+                                            @foreach (var allowed in shown)
                                             {
-                                                <option value="@allowed">@(allowed switch { "PaidLeave" => "Paid leave (added to leaves)", "UnpaidLeave" => "Unpaid leave (added to leaves)", "Penalise" => "Penalise", _ => Words(allowed) })</option>
+                                                <option value="@allowed" selected="@(allowed == start)">@(allowed switch { "PaidLeave" => "Paid leave", "SickLeave" => "Sick leave", "UnpaidLeave" => "Unpaid leave", "Ignore" when line.LineKind == CompensationLine.Undertime && line.AllowedDecisions.Count == 1 => "Ignore (no time to cover)", _ => Words(allowed) })</option>
                                             }
                                         </select>
-                                        @if (line.AllowedDecisions.Contains("PaidLeave"))
-                                        {
-                                            <select name="Lines[@index].LeaveType" class="form-select form-select-sm mt-1" aria-label="Type of paid leave" title="The type of leave a paid-leave decision adds">
-                                                @foreach (var type in Model.PaidLeaveTypes)
-                                                {
-                                                    <option value="@type">Paid leave type: @type</option>
-                                                }
-                                            </select>
-                                        }
-
-                                        <input type="text" name="Lines[@index].Note" maxlength="500" class="form-control form-control-sm mt-1" placeholder="Note (optional)" aria-label="Note" />
+                                        <input type="text" name="Lines[@index].Note" maxlength="500" value="@line.DraftNote" class="form-control form-control-sm mt-1" placeholder="Note (optional)" aria-label="Note" />
                                         index++;
                                     }
                                 </td>
@@ -206,8 +208,17 @@
             @if (decidable.Count > 0)
             {
                 <div class="card-footer d-flex flex-wrap gap-2 align-items-center">
-                    <button type="submit" class="btn btn-primary">Record decisions</button>
-                    <span class="text-muted small">Only the lines you gave a decision are recorded. A leave decision adds part-day leaves to the employee's leaves over the time missed at the start and end of the shift.</span>
+                    <button type="submit" class="btn btn-primary" title="Applies the choices: the leaves are added and the totals are saved for payroll">Approve</button>
+                    <button type="submit" class="btn btn-outline-secondary" asp-action="SaveDraft" title="Keeps the choices so you can come back; nothing is applied">Save draft</button>
+                    <button type="button" class="btn btn-outline-secondary" id="reset-decisions" title="Puts the choices back as they were when the page opened">Reset decisions</button>
+                    <span class="text-muted small">
+                        The totals above change as you choose, as a preview. <strong>Save draft</strong> keeps the choices and applies nothing; <strong>Approve</strong> adds the leaves
+                        (a day with no punch gets a leave of the whole day, other under time a part-day leave over the time missed) and records the overtime.
+                        @if (report.DraftSavedAt is { } savedAt)
+                        {
+                            <span>Draft saved @savedAt.ToString("yyyy-MM-dd HH:mm")@(report.DraftSavedByName is null ? string.Empty : " by " + report.DraftSavedByName).</span>
+                        }
+                    </span>
                 </div>
             }
         </form>
@@ -274,30 +285,6 @@
     }
 </div>
 
-@if (!report.IsClosed && report.Lines.Any(l => l is { LineKind: CompensationLine.Undertime, NeedsDecision: true, IsCoveredByLeave: false }))
-{
-    <div class="card mb-3">
-        <div class="card-header">All the under time that has no decision</div>
-        <div class="card-body">
-            <form method="post" asp-action="Decide" class="row g-2 align-items-end">
-                <input type="hidden" name="EmployeeId" value="@report.EmployeeId" />
-                <input type="hidden" name="PeriodStart" value="@report.PeriodStart.ToString("yyyy-MM-dd")" />
-                <input type="hidden" name="Mode" value="@Model.Mode" />
-                <input type="hidden" name="Date" value="@dateValue" />
-                <div class="col-auto">
-                    <label class="form-label small mb-0" for="bulk">Decide them all as</label>
-                    <select id="bulk" name="UndecidedUndertime" class="form-select form-select-sm">
-                        <option value="Penalise">Penalise</option>
-                        <option value="Ignore">Ignore</option>
-                    </select>
-                </div>
-                <div class="col-auto"><button type="submit" class="btn btn-outline-primary btn-sm">Apply</button></div>
-                <div class="col-12 form-text">Leave is decided line by line, because it adds leaves to the employee's leaves.</div>
-            </form>
-        </div>
-    </div>
-}
-
 <div class="card mb-4">
     <div class="card-header">The one overtime line</div>
     <div class="card-body">
@@ -356,3 +343,7 @@
         }
     </div>
 </div>
+
+@section Scripts {
+    <script src="~/js/compensation-preview.js" asp-append-version="true"></script>
+}

@@ -1,0 +1,8 @@
+@{
+    // The leaves of one employee are reached from the Taken number of Team balances, so that page keeps its tab lit.
+    var active = ViewContext.RouteData.Values["action"]?.ToString();
+}
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link @(active == "Index" ? "active" : null)" asp-action="Index">Requests</a></li>
+    <li class="nav-item"><a class="nav-link @(active is "Team" or "TeamLeaves" ? "active" : null)" asp-action="Team">Team balances</a></li>
+</ul>

@@ -36,6 +36,10 @@ namespace robeem.DataModel
         [MaxLength(100)]
         public string LeaveIds { get; set; } = string.Empty;
 
+        /// <summary>Gets or sets the type of leave a leave decision added (Annual, Sick or Unpaid); null for any other decision, and for decisions made before it was kept (paid leave then).</summary>
+        [MaxLength(16)]
+        public string? LeaveType { get; set; }
+
         /// <summary>Gets or sets who decided: the authenticated payroll administrator's employee id.</summary>
         [Required]
         public int DecidedById { get; set; }

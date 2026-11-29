@@ -24,6 +24,9 @@ public sealed class DayCorrectionForm
     /// <summary>Gets or sets a value indicating whether the page was opened from the day's own page, which is where it returns to.</summary>
     public bool FromDay { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the page was opened from the employee's own My attendance page, which is where it returns to.</summary>
+    public bool FromMine { get; set; }
+
     /// <summary>Gets or sets the choice for each punch of the day that can be edited.</summary>
     public List<PunchChoice> Punches { get; set; } = [];
 
@@ -53,6 +56,7 @@ public sealed class DayCorrectionForm
             Outcome = day.OnBehalfOutcome,
             Justification = Justification,
             FromDay = FromDay,
+            FromMine = FromMine,
             Punches = For(day).Punches
                 .Select(p => new PunchChoice { TransactionId = p.TransactionId, CorrectionId = p.CorrectionId, Action = chosen.GetValueOrDefault((p.TransactionId, p.CorrectionId)) })
                 .ToList(),

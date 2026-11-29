@@ -15,11 +15,26 @@ namespace robeem.Api.Controllers;
 public sealed class LeavesController : ControllerBase
 {
     private readonly ILeaveService _leaves;
+    private readonly ILeaveBalanceService _balances;
 
-    public LeavesController(ILeaveService leaves)
+    public LeavesController(ILeaveService leaves, ILeaveBalanceService balances)
     {
         _leaves = leaves;
+        _balances = balances;
     }
+
+    /// <summary>
+    /// The employees with their leave balance for a working year (January to December): the days allowed, the annual leave taken and what is left.
+    /// Only annual leave is taken from the allowance; days off and public holidays are not counted as leave.
+    /// </summary>
+    /// <param name="year">The working year (default: the current one).</param>
+    /// <param name="search">Part of the employee's number or name.</param>
+    /// <param name="includeInactive">Also the employees who are no longer active.</param>
+    /// <param name="page">The 1-based page (default 1). A page past the end answers the last page.</param>
+    /// <param name="pageSize">Employees per page (default 20, at most 200).</param>
+    [HttpGet("balances")]
+    public async Task<PagedResult<LeaveBalanceItem>> Balances(int? year, string? search, bool includeInactive, int page, int pageSize, CancellationToken cancellationToken)
+        => await _balances.ListAsync(new LeaveBalanceFilter(year is > 0 and < 10000 ? year.Value : DateTime.Today.Year, search, includeInactive, page <= 0 ? 1 : page, pageSize), cancellationToken);
 
     /// <param name="employeeId">Only this employee's leaves.</param>
     /// <param name="search">Part of the employee's number or name.</param>

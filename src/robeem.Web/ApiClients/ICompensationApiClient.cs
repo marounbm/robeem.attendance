@@ -21,6 +21,9 @@ public interface ICompensationApiClient
     /// <summary>Records decisions on lines; a refusal says why, and nothing is saved.</summary>
     Task<ApiSaveResult> DecideAsync(CompensationDecisionRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Saves the choices of a pay period as a draft (replacing the earlier one): no leave is added and no total changes until they are approved.</summary>
+    Task<ApiSaveResult> SaveDraftAsync(CompensationDraftRequest request, CancellationToken cancellationToken);
+
     /// <summary>Closes the employee's pay period; the Api refuses while it has not ended or has days that are not ready.</summary>
     Task<ApiSaveResult> CloseAsync(CompensationCloseRequest request, CancellationToken cancellationToken);
 

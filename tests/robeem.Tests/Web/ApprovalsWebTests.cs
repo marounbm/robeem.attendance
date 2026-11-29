@@ -251,6 +251,24 @@ public sealed class ApprovalsWebTests
     }
 
     [Fact]
+    public async Task ACorrectionStartedFromMyAttendance_ReturnsThere_ForTheMonthOfTheDay_AndKeepsThatWhenRefused()
+    {
+        var corrections = new FakeCorrections { Day = SampleDay() };
+        var controller = WithTempData(new ExceptionsController(new FakeExceptions(), corrections, new FakeActor(["Employee"])));
+
+        var opened = Assert.IsType<DayCorrectionViewModel>(Assert.IsType<ViewResult>(await controller.Correct(new DateTime(2026, 10, 5), null, false, CancellationToken.None, null, fromMine: true)).Model);
+        Assert.True(opened.Form.FromMine);
+        Assert.Equal(("2026-10-01", "2026-10-31"), (opened.ToMyAttendanceValues()["from"], opened.ToMyAttendanceValues()["to"]));
+
+        var sent = Assert.IsType<RedirectToActionResult>(await controller.Correct(new DayCorrectionForm { Date = new DateTime(2026, 10, 5), FromMine = true }, CancellationToken.None));
+        Assert.Equal(("Index", "MyAttendance", "2026-10-01", "2026-10-31"), (sent.ActionName, sent.ControllerName, (string?)sent.RouteValues!["from"], (string?)sent.RouteValues["to"]));
+
+        corrections.Refusal = ["Edit 1: that punch is not one of this day's that count."];
+        var refused = Assert.IsType<DayCorrectionViewModel>(Assert.IsType<ViewResult>(await controller.Correct(new DayCorrectionForm { Date = new DateTime(2026, 10, 5), FromMine = true }, CancellationToken.None)).Model);
+        Assert.True(refused.Form.FromMine);
+    }
+
+    [Fact]
     public async Task ACorrectionOpenedFromTheAttendanceList_KeepsThatListThroughTheFormAndBackToTheDay()
     {
         var corrections = new FakeCorrections { Day = SampleDay() };
@@ -331,7 +349,10 @@ public sealed class ApprovalsWebTests
 
         var result = await controller.Correct(form, CancellationToken.None);
 
-        Assert.Equal("Index", Assert.IsType<RedirectToActionResult>(result).ActionName);
+        // Not started from a day: back to the Attendance list, on the days with an open exception, of the employee and in the month of the day.
+        var back = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(("Index", "Records"), (back.ActionName, back.ControllerName));
+        Assert.Equal(("true", "1", "2026-10-01", "2026-10-31"), ((string?)back.RouteValues!["onlyWithExceptions"], (string?)back.RouteValues["employeeId"], (string?)back.RouteValues["from"], (string?)back.RouteValues["to"]));
         var sent = Assert.Single(corrections.DayRequests);
         Assert.Equal((new DateTime(2026, 10, 5), "Came back from lunch"), (sent.Date, sent.Justification));
         Assert.Equal(
@@ -369,70 +390,6 @@ public sealed class ApprovalsWebTests
         Assert.Contains("that punch is not one of this day's", controller.ModelState[string.Empty]!.Errors.Single().ErrorMessage);
     }
 
-    [Fact]
-    public async Task TheExceptionsList_IsPagedByTheApi_AndEveryPageLinkKeepsTheFilters()
-    {
-        var exceptions = new FakeExceptions();
-        exceptions.Groups.AddRange(Enumerable.Range(1, 3).Select(i => new ExceptionGroupListItem { Id = i, EmployeeId = 7, EmployeeName = "Ada Lovelace", AttendanceDate = new DateTime(2026, 10, i), Status = "Open" }));
-        exceptions.GroupsTotal = 45;
-        var controller = new ExceptionsController(exceptions, new FakeCorrections(), new FakeActor(["HRAdministrator"]));
-
-        var model = Assert.IsType<ExceptionsIndexViewModel>(Assert.IsType<ViewResult>(
-            await controller.Index("Open", new DateTime(2026, 10, 1), new DateTime(2026, 10, 31), 7, 2, 50, CancellationToken.None)).Model);
-
-        Assert.Equal([(2, 50)], exceptions.GroupPages);
-        Assert.Equal((45, 3), (model.Total, model.Groups.Count));
-        var link = model.Pager.For(3);
-        Assert.Equal("Open", link["status"]);
-        Assert.Equal("7", link["employeeId"]);
-        Assert.Equal("2026-10-01", link["from"]);
-        Assert.Equal("2026-10-31", link["to"]);
-        Assert.Equal("50", link["pageSize"]);
-        Assert.Equal("3", link["page"]);
-    }
-
-    [Theory]
-    [InlineData(0, 20)]
-    [InlineData(37, 20)]
-    [InlineData(100, 100)]
-    public async Task TheExceptionsPageSize_IsOneTheScreenOffers(int asked, int used)
-    {
-        var exceptions = new FakeExceptions();
-        var controller = new ExceptionsController(exceptions, new FakeCorrections(), new FakeActor(["Employee"]));
-
-        await controller.Index(null, null, null, null, 0, asked, CancellationToken.None);
-
-        Assert.Equal([(1, used)], exceptions.GroupPages);
-    }
-
-    [Theory]
-    [InlineData("HRAdministrator", true)]
-    [InlineData("Manager", false)]
-    public async Task AcceptingAGroup_SendsTheReason_AndWhetherTheUserDecidesAsHr_AndReturnsToTheListAsItWas(string role, bool asHr)
-    {
-        var exceptions = new FakeExceptions();
-        var controller = WithTempData(new ExceptionsController(exceptions, new FakeCorrections(), new FakeActor([role])));
-
-        var result = await controller.AcceptGroup(4, "Covered the phones", "Open", new DateTime(2026, 10, 1), null, 7, 3, 50, CancellationToken.None);
-
-        Assert.Equal([(4, "Covered the phones", asHr)], exceptions.GroupAccepted);
-        Assert.Contains("were accepted", (string)controller.TempData["StatusMessage"]!);
-        var redirect = Assert.IsType<RedirectToActionResult>(result);
-        Assert.Equal("Index", redirect.ActionName);
-        Assert.Equal(("Open", 7, "2026-10-01", 3, 50), (redirect.RouteValues!["status"], redirect.RouteValues["employeeId"], redirect.RouteValues["from"], redirect.RouteValues["page"], redirect.RouteValues["pageSize"]));
-    }
-
-    [Fact]
-    public async Task AcceptingAGroupIsRefused_ByTheApi_WithItsReason()
-    {
-        var exceptions = new FakeExceptions { Refusal = "This group has a problem that can't be accepted as it is." };
-        var controller = WithTempData(new ExceptionsController(exceptions, new FakeCorrections(), new FakeActor(["Manager"])));
-
-        await controller.AcceptGroup(4, "x", null, null, null, null, 1, 20, CancellationToken.None);
-
-        Assert.Equal("This group has a problem that can't be accepted as it is.", controller.TempData["ErrorMessage"]);
-    }
-
     [Theory]
     [InlineData("HRAdministrator", true)]
     [InlineData("Manager", false)]
@@ -449,6 +406,17 @@ public sealed class ApprovalsWebTests
     }
 
     [Fact]
+    public async Task AcceptingWithNoDayInHand_ReturnsToTheDaysWithAnOpenException()
+    {
+        var controller = WithTempData(new ExceptionsController(new FakeExceptions(), new FakeCorrections(), new FakeActor(["Manager"])));
+
+        var redirect = Assert.IsType<RedirectToActionResult>(await controller.Accept(9, "Covered the phones", CancellationToken.None));
+
+        Assert.Equal(("Index", "Records", "true"), (redirect.ActionName, redirect.ControllerName, (string?)redirect.RouteValues!["onlyWithExceptions"]));
+        Assert.False(redirect.RouteValues.ContainsKey("employeeId"));
+    }
+
+    [Fact]
     public async Task AcceptingIsRefused_ByTheApi_WithItsReason()
     {
         var exceptions = new FakeExceptions { Refusal = "A reason is required to accept an exception." };
@@ -457,37 +425,6 @@ public sealed class ApprovalsWebTests
         await controller.Accept(9, " ", CancellationToken.None);
 
         Assert.Equal("A reason is required to accept an exception.", controller.TempData["ErrorMessage"]);
-    }
-
-    [Theory]
-    [InlineData("Closed", "Closed")]
-    [InlineData("nonsense", "Active")]
-    [InlineData(null, "Active")]
-    public async Task TheExceptionsStatus_FallsBackToActive_WhenItIsNotOneWeKnow(string? status, string expected)
-    {
-        var exceptions = new FakeExceptions();
-        var controller = new ExceptionsController(exceptions, new FakeCorrections(), new FakeActor(["Employee"]));
-
-        var result = await controller.Index(status, null, null, null, 0, 0, CancellationToken.None);
-
-        Assert.Equal(expected, Assert.IsType<ExceptionsIndexViewModel>(Assert.IsType<ViewResult>(result).Model).Status);
-        Assert.Equal(expected, exceptions.Statuses.Single());
-    }
-
-    [Fact]
-    public async Task TheExceptionsList_CanBeNarrowedToOneEmployee_AndOffersTheEmployeesTheUserMaySee()
-    {
-        var exceptions = new FakeExceptions();
-        exceptions.Employees.AddRange([new EmployeeOption { Id = 5, Name = "Hiba Rahme (21001)" }, new EmployeeOption { Id = 6, Name = "Yara Jabbour (22002)" }]);
-        var controller = new ExceptionsController(exceptions, new FakeCorrections(), new FakeActor(["HRAdministrator"]));
-
-        var narrowed = Assert.IsType<ExceptionsIndexViewModel>(Assert.IsType<ViewResult>(await controller.Index("Open", null, null, 6, 0, 0, CancellationToken.None)).Model);
-        var everyone = Assert.IsType<ExceptionsIndexViewModel>(Assert.IsType<ViewResult>(await controller.Index("Open", null, null, null, 0, 0, CancellationToken.None)).Model);
-
-        Assert.Equal([6, null], exceptions.EmployeeIds);
-        Assert.Equal(6, narrowed.EmployeeId);
-        Assert.Null(everyone.EmployeeId);
-        Assert.Equal([5, 6], narrowed.Employees.Select(e => e.Id));
     }
 
     [Fact]

@@ -137,6 +137,8 @@
     </form>
 }
 
+<partial name="_SequenceLegend" />
+
 <div class="card">
     @if (Model.Items.Count == 0)
     {
@@ -165,7 +167,7 @@
                 <tbody>
                     @foreach (var (item, row) in Model.Items.Select((item, row) => (item, row)))
                     {
-                        <tr>
+                        <tr class="@DisplayFormats.SequenceRow(item, row > 0 ? Model.Items[row - 1] : null)">
                             <td class="text-nowrap">@item.AttendanceDate.ToString("yyyy-MM-dd")</td>
                             <td>@item.EmployeeName <span class="small text-muted">@item.EmployeeNumber</span></td>
                             <td class="text-end">@DisplayFormats.Hours(item.TotalWorkingHours)</td>

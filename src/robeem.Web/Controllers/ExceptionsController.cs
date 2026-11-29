@@ -9,8 +9,8 @@ using robeem.Web.Navigation;
 namespace robeem.Web.Controllers;
 
 /// <summary>
-/// Attendance exceptions of the acting user, shown a day at a time: their own (and, for a manager, their reports'; for
-/// HR, everyone's). The employee corrects a day from here: the Correct page shows every punch of it.
+/// Putting a day with exceptions right: the Correct page shows every punch of the day, and a break, short-day or no-show exception can be accepted. The
+/// days with an open exception are listed on the Attendance screen (<see cref="RecordsController"/>), filtered to them.
 /// </summary>
 [RequiresEmployee(HrExempt = true)]
 public sealed class ExceptionsController : Controller
@@ -26,34 +26,13 @@ public sealed class ExceptionsController : Controller
         _actor = actor;
     }
 
-    /// <summary>The exception groups, a page at a time. The paging, the filters and who sees what are done by robeem.Api.</summary>
-    [HttpGet]
-    public async Task<IActionResult> Index(string? status, DateTime? from, DateTime? to, int? employeeId, int page, int pageSize, CancellationToken cancellationToken)
-    {
-        var chosen = ExceptionsIndexViewModel.Statuses.Contains(status ?? string.Empty) ? status! : "Active";
-        var size = ExceptionsIndexViewModel.PageSizes.Contains(pageSize) ? pageSize : ExceptionsIndexViewModel.DefaultPageSize;
-        var result = await _exceptions.ListGroupsAsync(chosen, from, to, employeeId, Math.Max(page, 1), size, cancellationToken);
-        return View(new ExceptionsIndexViewModel
-        {
-            Groups = result.Items,
-            Page = result.Page,
-            PageSize = size,
-            Total = result.Total,
-            Employees = await _exceptions.ListEmployeeOptionsAsync(cancellationToken),
-            Status = chosen,
-            From = from,
-            To = to,
-            EmployeeId = employeeId,
-        });
-    }
-
     /// <summary>
     /// Every punch of one day, to put it right: change a punch's type, add a missing one, or ignore one that should not count. The user's own
     /// day, or, for their manager or HR, another employee's (<paramref name="employeeId"/>).
     /// </summary>
     [HttpGet]
     [RequiresEmployee]
-    public async Task<IActionResult> Correct(DateTime date, int? employeeId, bool fromDay, CancellationToken cancellationToken, RecordListContext? list = null)
+    public async Task<IActionResult> Correct(DateTime date, int? employeeId, bool fromDay, CancellationToken cancellationToken, RecordListContext? list = null, bool fromMine = false)
     {
         if (await _corrections.GetDayAsync(date, OtherThanSelf(employeeId), cancellationToken) is not { } day)
         {
@@ -62,6 +41,7 @@ public sealed class ExceptionsController : Controller
 
         var form = DayCorrectionForm.For(day);
         form.FromDay = fromDay;
+        form.FromMine = fromMine;
         return View(new DayCorrectionViewModel { Day = day, Form = form, List = FromList(list) });
     }
 
@@ -83,9 +63,17 @@ public sealed class ExceptionsController : Controller
                 DayCorrectionOutcome.AwaitsHr => "The corrections were sent for the employee. They now wait for HR to decide, all together.",
                 _ => "Your corrections were sent. They now wait for the approver's decision, all together.",
             };
-            return form.FromDay && (employeeId ?? _actor.Effective?.EmployeeId) is { } dayEmployeeId
+
+            // An employee corrects their own day from My attendance, and returns there: they have no Attendance screen.
+            if (form.FromMine)
+            {
+                return RedirectToAction("Index", "MyAttendance", DayCorrectionViewModel.MyAttendanceValues(form.Date).ToDictionary(v => v.Key, v => (object?)v.Value));
+            }
+
+            var dayOf = employeeId ?? _actor.Effective?.EmployeeId;
+            return form.FromDay && dayOf is { } dayEmployeeId
                 ? RedirectToDay(dayEmployeeId, form.Date, FromList(list))
-                : RedirectToAction(nameof(Index));
+                : RedirectToDaysWithExceptions(dayOf, form.Date);
         }
 
         // Back to the page with what was typed, and why it was refused.
@@ -100,27 +88,6 @@ public sealed class ExceptionsController : Controller
         }
 
         return View(new DayCorrectionViewModel { Day = day, Form = form.WithPunchesOf(day), List = FromList(list) });
-    }
-
-    /// <summary>
-    /// A manager or HR accepts a whole group of exceptions as it is, with one reason. The reason is required; the Api checks the user may. The
-    /// other parameters are the list as the approver had it (filters and page), so it is shown again the same way.
-    /// </summary>
-    [HttpPost]
-    [RequiresEmployee]
-    public async Task<IActionResult> AcceptGroup(int groupId, string? reason, string? status, DateTime? from, DateTime? to, int? employeeId, int page, int pageSize, CancellationToken cancellationToken)
-    {
-        var result = await _exceptions.AcceptGroupAsync(
-            groupId,
-            new AcceptExceptionRequest { Reason = reason ?? string.Empty, IsHrDecision = _actor.IsInRole(NavigationMenu.Hr) },
-            cancellationToken);
-
-        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
-            ? "The exceptions were accepted. The day was calculated again."
-            : result.MessageText;
-
-        // Back to the list as it was; a page that is now past the end is answered with the last one.
-        return RedirectToAction(nameof(Index), new { status, employeeId, from = from?.ToString("yyyy-MM-dd"), to = to?.ToString("yyyy-MM-dd"), page, pageSize });
     }
 
     /// <summary>A manager or HR accepts a break exception as it is. The reason is required; the Api checks the user may.</summary>
@@ -140,11 +107,15 @@ public sealed class ExceptionsController : Controller
         // Accepted from a day's own page: back to that day, still opened from the list it came from.
         return dayEmployeeId is { } employeeId && dayDate is { } date
             ? RedirectToDay(employeeId, date, list)
-            : RedirectToAction(nameof(Index));
+            : RedirectToDaysWithExceptions(null, null);
     }
 
     /// <summary>The list a day was opened from, only when it says where the day sat in it: otherwise there is no list to carry.</summary>
     private static RecordListContext? FromList(RecordListContext? list) => list is { Position: > 0 } ? list : null;
+
+    /// <summary>The Attendance list narrowed to the days with an open exception: of the employee and in the month of the date, when the caller has them.</summary>
+    private RedirectToActionResult RedirectToDaysWithExceptions(int? employeeId, DateTime? date) =>
+        RedirectToAction("Index", "Records", DayCorrectionViewModel.DaysWithExceptionsValues(employeeId, date).ToDictionary(v => v.Key, v => (object?)v.Value));
 
     /// <summary>The employee to name to the Api: null for the acting user's own day, so that a day is only ever "on behalf" when it is someone else's.</summary>
     private int? OtherThanSelf(int? employeeId) => employeeId is { } id && id != _actor.Effective?.EmployeeId ? id : null;

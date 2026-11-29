@@ -1,51 +1,50 @@
-@model LeavesIndexViewModel
+@using robeem.Contracts.HR.Leaves
+@model LeaveBalancesViewModel
 @{
     ViewData["Title"] = "Leaves";
+    var firstDay = $"{Model.Year}-01-01";
+    var lastDay = $"{Model.Year}-12-31";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1 class="h3 mb-0">Leaves</h1>
-    <a class="btn btn-primary" asp-action="Create" asp-route-employeeId="@Model.EmployeeId">Add leave</a>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" asp-action="All">All leaves</a>
+        <a class="btn btn-primary" asp-action="Create">Add leave</a>
+    </div>
 </div>
 
 <p class="text-muted">
-    Time employees are away with approval. A leave saved here counts as approved. On a leave day an employee is not expected, so a day
-    without punches is not a no-show.
+    Each employee's leave in the working year, <strong>@firstDay to @lastDay</strong>. <em>Allowed</em> is the days of annual leave set on the employee's page;
+    <em>Taken</em> is the annual leave in the year, counting working days only (an employee's days off and the public holidays are not counted, and part of
+    a day counts as its hours out of @LeaveBalanceItem.HoursPerDay); <em>Left</em> is what remains. Sick, unpaid and other leave is shown apart and
+    is not taken from the allowance.
 </p>
 
 <partial name="_StatusMessage" />
 
+<div class="d-flex align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-all-route-data="Model.ForYear(Model.Year - 1)" aria-label="The year before">« @(Model.Year - 1)</a>
+    <span class="fw-semibold">@Model.Year</span>
+    <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-all-route-data="Model.ForYear(Model.Year + 1)" aria-label="The year after">@(Model.Year + 1) »</a>
+</div>
+
 <form method="get" asp-action="Index" class="row g-2 align-items-end mb-3">
-    @if (Model.EmployeeId is { } employeeId)
-    {
-        <input type="hidden" name="employeeId" value="@employeeId" />
-    }
+    <input type="hidden" name="year" value="@Model.Year" />
     <div class="col-sm-6 col-md-3">
         <label class="form-label small mb-0" for="search">Employee</label>
         <input type="search" id="search" name="search" value="@Model.Search" class="form-control" placeholder="Number or name" />
     </div>
     <div class="col-auto">
-        <label class="form-label small mb-0" for="from">From</label>
-        <input type="date" id="from" name="from" value="@Model.From?.ToString("yyyy-MM-dd")" class="form-control" />
-    </div>
-    <div class="col-auto">
-        <label class="form-label small mb-0" for="to">To</label>
-        <input type="date" id="to" name="to" value="@Model.To?.ToString("yyyy-MM-dd")" class="form-control" />
-    </div>
-    <div class="col-auto">
-        <label class="form-label small mb-0" for="type">Type</label>
-        <select id="type" name="type" class="form-select">
-            <option value="">All</option>
-            @foreach (var type in LeavesIndexViewModel.LeaveTypes)
-            {
-                <option value="@type" selected="@(type == Model.LeaveType)">@type</option>
-            }
-        </select>
+        <div class="form-check mb-2">
+            <input id="includeInactive" type="checkbox" name="includeInactive" value="true" class="form-check-input" checked="@Model.IncludeInactive" />
+            <label class="form-check-label" for="includeInactive">Include inactive</label>
+        </div>
     </div>
     <div class="col-auto">
         <label class="form-label small mb-0" for="pageSize">Per page</label>
         <select id="pageSize" name="pageSize" class="form-select" title="Per page">
-            @foreach (var size in LeavesIndexViewModel.PageSizes)
+            @foreach (var size in LeaveBalancesViewModel.PageSizes)
             {
                 <option value="@size" selected="@(size == Model.PageSize)">@size per page</option>
             }
@@ -57,9 +56,9 @@
 </form>
 
 <div class="card">
-    @if (Model.Leaves.Count == 0)
+    @if (Model.Balances.Count == 0)
     {
-        <div class="card-body text-muted">No leaves found.</div>
+        <div class="card-body text-muted">No employees found.</div>
     }
     else
     {
@@ -68,29 +67,42 @@
                 <thead class="table-light">
                     <tr>
                         <th scope="col">Employee</th>
-                        <th scope="col">Type</th>
-                        <th scope="col">First day</th>
-                        <th scope="col">Last day</th>
-                        <th scope="col">Hours</th>
-                        <th scope="col">Notes</th>
+                        <th scope="col">Department</th>
+                        <th scope="col" class="text-end">Allowed</th>
+                        <th scope="col" class="text-end">Taken</th>
+                        <th scope="col" class="text-end">Left</th>
+                        <th scope="col" class="text-end">Other leave</th>
                         <th scope="col"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var leave in Model.Leaves)
+                    @foreach (var item in Model.Balances)
                     {
                         <tr>
-                            <td>@leave.EmployeeName <span class="text-muted small">(@leave.EmployeeNumber)</span></td>
-                            <td>@leave.LeaveType</td>
-                            <td class="text-nowrap">@DisplayFormats.Date(leave.StartDate)</td>
-                            <td class="text-nowrap">@DisplayFormats.Date(leave.EndDate)</td>
-                            <td class="text-nowrap">@(leave.IsPartDay ? $"{leave.StartTime}–{leave.EndTime}" : "Whole day")</td>
-                            <td>@leave.Notes</td>
+                            <td>
+                                @item.EmployeeName <span class="text-muted small">(@item.EmployeeNumber)</span>
+                                @if (!item.IsActive)
+                                {
+                                    <span class="badge text-bg-secondary ms-1">Inactive</span>
+                                }
+                            </td>
+                            <td>@item.Department</td>
+                            <td class="text-end">@DisplayFormats.Days(item.AllowedDays)</td>
+                            <td class="text-end">@DisplayFormats.Days(item.TakenDays)</td>
+                            <td class="text-end">
+                                @if (item.RemainingDays is { } left)
+                                {
+                                    <span class="@(left < 0 ? "text-danger fw-semibold" : null)" title="@(left < 0 ? "More annual leave was taken than the allowance." : null)">@DisplayFormats.Days(left)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted" title="No allowance is set on the employee's page.">—</span>
+                                }
+                            </td>
+                            <td class="text-end">@DisplayFormats.Days(item.OtherLeaveDays)</td>
                             <td class="text-end text-nowrap">
-                                <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@leave.Id">Edit</a>
-                                <form method="post" asp-action="Remove" asp-route-id="@leave.Id" asp-route-employeeId="@Model.EmployeeId" class="d-inline">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Remove this leave?');">Remove</button>
-                                </form>
+                                <a class="btn btn-sm btn-outline-primary" asp-action="All" asp-route-employeeId="@item.EmployeeId" asp-route-from="@firstDay" asp-route-to="@lastDay">Leaves</a>
+                                <a class="btn btn-sm btn-outline-secondary" asp-action="Create" asp-route-employeeId="@item.EmployeeId">Add</a>
                             </td>
                         </tr>
                     }

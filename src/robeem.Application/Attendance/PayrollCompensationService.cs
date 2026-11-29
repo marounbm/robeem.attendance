@@ -25,6 +25,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
     private readonly IPayPeriodService _periods;
     private readonly IAttendanceAuditTrail _audit;
     private readonly TimeProvider _clock;
+    private readonly IScheduleResolutionService _schedules;
 
     public PayrollCompensationService(
         IRobeemDbContext db,
@@ -34,9 +35,11 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
         ILeaveService leaves,
         IPayPeriodService periods,
         IAttendanceAuditTrail audit,
-        TimeProvider clock)
+        TimeProvider clock,
+        IScheduleResolutionService schedules)
     {
         _db = db;
+        _schedules = schedules;
         _extract = extract;
         _policies = policies;
         _absences = absences;
@@ -135,48 +138,8 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
         }
 
         var errors = new Dictionary<string, string>();
-        var wanted = new List<Wanted>();
         var chosen = new HashSet<(DateTime, string)>();
-
-        foreach (var (item, index) in request.Lines.Select((l, i) => (l, i)))
-        {
-            var key = $"Lines[{index}]";
-            var line = report.Lines.FirstOrDefault(l => l.Date.Date == item.Date.Date && l.LineKind == item.LineKind && !l.IsCoveredByLeave);
-            if (line is null || line.LineKind == CompensationLine.Penalty)
-            {
-                errors[key] = $"There is no {item.LineKind} line on {item.Date:yyyy-MM-dd} to decide.";
-            }
-            else if (!Enum.TryParse<CompensationDecisionKind>(item.Decision, out var decision) || !Enum.IsDefined(decision))
-            {
-                errors[key] = $"'{item.Decision}' is not a decision. Use one of: {string.Join(", ", CompensationDecisionRequest.Decisions)}.";
-            }
-            else if (!line.AllowedDecisions.Contains(decision.ToString()))
-            {
-                errors[key] = line.AllowedDecisions.Count == 0
-                    ? $"The {line.LineKind} line of {line.Date:yyyy-MM-dd} can't be decided now."
-                    : $"{decision} is not allowed for the {line.LineKind} line of {line.Date:yyyy-MM-dd}. Use one of: {string.Join(", ", line.AllowedDecisions)}.";
-            }
-            else if (!chosen.Add((line.Date.Date, line.LineKind)))
-            {
-                errors[key] = $"The {line.LineKind} line of {line.Date:yyyy-MM-dd} is decided twice in this request.";
-            }
-            else if (item.Note is { Length: > NoteMaxLength })
-            {
-                errors[key] = $"The note can be at most {NoteMaxLength} characters.";
-            }
-            else
-            {
-                var leaveType = decision == CompensationDecisionKind.UnpaidLeave ? nameof(LeaveType.Unpaid) : item.LeaveType ?? nameof(LeaveType.Annual);
-                if (decision == CompensationDecisionKind.PaidLeave && !CompensationDecisionRequest.PaidLeaveTypes.Contains(leaveType, StringComparer.Ordinal))
-                {
-                    errors[key] = $"Paid leave can be {string.Join(", ", CompensationDecisionRequest.PaidLeaveTypes)}.";
-                }
-                else
-                {
-                    wanted.Add(new Wanted(line, decision, leaveType, string.IsNullOrWhiteSpace(item.Note) ? null : item.Note.Trim(), key));
-                }
-            }
-        }
+        var wanted = Validate(report, request.Lines, chosen, errors);
 
         // One decision for every under time line that has none yet.
         if (request.UndecidedUndertime is { } bulk)
@@ -187,17 +150,18 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             }
             else
             {
-                foreach (var line in report.Lines.Where(l => l is { LineKind: CompensationLine.Undertime, NeedsDecision: true, IsCoveredByLeave: false }))
+                // A day with no punch has leave to choose from, never a bulk decision.
+                foreach (var line in report.Lines.Where(l => l is { LineKind: CompensationLine.Undertime, NeedsDecision: true, IsCoveredByLeave: false, IsAbsent: false }))
                 {
                     if (chosen.Add((line.Date.Date, line.LineKind)))
                     {
-                        wanted.Add(new Wanted(line, bulkDecision, nameof(LeaveType.Annual), null, nameof(CompensationDecisionRequest.UndecidedUndertime)));
+                        wanted.Add(new Wanted(line, bulkDecision, nameof(LeaveType.Annual), null, nameof(CompensationDecisionRequest.UndecidedUndertime), bulkDecision.ToString()));
                     }
                 }
             }
         }
 
-        if (errors.Count == 0 && wanted.Count == 0)
+        if (errors.Count == 0 && wanted.Count == 0 && request.Lines.Count == 0)
         {
             errors[nameof(CompensationDecisionRequest.Lines)] = "Choose at least one line to decide.";
         }
@@ -207,7 +171,11 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             return SaveResult.Invalid(errors);
         }
 
-        var needsDays = wanted.Any(w => w.Decision is CompensationDecisionKind.PaidLeave or CompensationDecisionKind.UnpaidLeave);
+        // A line whose decision is the one already in force is not decided again (its draft, if any, is still finished).
+        var finished = wanted.Select(w => (w.Line.Date.Date, w.Line.LineKind)).ToHashSet();
+        wanted.RemoveAll(w => !w.Line.NeedsDecision && w.Line.Decision == w.Choice);
+
+        var needsDays = wanted.Any(w => w.Decision is CompensationDecisionKind.PaidLeave or CompensationDecisionKind.UnpaidLeave && !w.Line.IsAbsent);
         var days = needsDays
             ? (await _extract.GetApprovedRecordsAsync(report.PeriodStart, report.PeriodEnd, [request.EmployeeId], false, cancellationToken)).ToDictionary(d => d.AttendanceDate.Date)
             : new Dictionary<DateTime, PayrollAttendanceDay>();
@@ -222,7 +190,11 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                 var leaveIds = new List<int>();
                 if (item.Decision is CompensationDecisionKind.PaidLeave or CompensationDecisionKind.UnpaidLeave)
                 {
-                    var windows = CompensationCalculator.MissedWindows(days[item.Line.Date.Date]);
+                    // A day with no punch is covered by a leave of the whole day (which also settles its no-show); other under time by part-day
+                    // leaves over the time missed at the start and end of the shifts.
+                    var windows = item.Line.IsAbsent
+                        ? [(item.Line.Date.Date, item.Line.Date.Date.AddMinutes(item.Line.Minutes))]
+                        : CompensationCalculator.MissedWindows(days[item.Line.Date.Date]);
                     foreach (var (start, end) in windows)
                     {
                         var created = await _leaves.CreateAsync(
@@ -232,10 +204,12 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                                 LeaveType = item.LeaveType,
                                 StartDate = start.Date,
                                 EndDate = start.Date,
-                                IsPartDay = true,
+                                IsPartDay = !item.Line.IsAbsent,
                                 StartTime = start.ToString("HH:mm", CultureInfo.InvariantCulture),
                                 EndTime = end.ToString("HH:mm", CultureInfo.InvariantCulture),
-                                Notes = $"Under time of {item.Line.Date:yyyy-MM-dd}, decided in the compensation report.",
+                                Notes = item.Line.IsAbsent
+                                    ? $"No punch on {item.Line.Date:yyyy-MM-dd}, decided in the compensation report."
+                                    : $"Under time of {item.Line.Date:yyyy-MM-dd}, decided in the compensation report.",
                             },
                             cancellationToken);
                         if (!created.Succeeded)
@@ -260,6 +234,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                     Decision = item.Decision,
                     Minutes = minutes,
                     LeaveIds = string.Join(",", leaveIds),
+                    LeaveType = item.Decision is CompensationDecisionKind.PaidLeave or CompensationDecisionKind.UnpaidLeave ? item.LeaveType : null,
                     DecidedById = decidedById,
                     DecidedAt = now,
                     Note = item.Note,
@@ -269,6 +244,12 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                     + (item.Note is null ? "." : $". {item.Note}");
                 _audit.Record(AttendanceAuditActions.CompensationDecided, nameof(PayCompensationDecision), null, details);
             }
+
+            // The lines are decided: their drafts are finished.
+            var drafts = await _db.PayCompensationDrafts
+                .Where(d => d.EmployeeId == request.EmployeeId && d.AttendanceDate >= report.PeriodStart && d.AttendanceDate <= report.PeriodEnd)
+                .ToListAsync(cancellationToken);
+            _db.PayCompensationDrafts.RemoveRange(drafts.Where(d => finished.Contains((d.AttendanceDate.Date, d.LineKind.ToString()))));
 
             await _db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -280,6 +261,62 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             throw;
         }
 
+        return SaveResult.Success(wanted.Count);
+    }
+
+    public async Task<SaveResult> SaveDraftAsync(CompensationDraftRequest request, int savedById, CancellationToken cancellationToken)
+    {
+        var report = await GetReportAsync(request.EmployeeId, IPayrollCompensationService.ContainingPeriod, request.PeriodStart, cancellationToken);
+        if (report is null)
+        {
+            return SaveResult.Missing();
+        }
+
+        if (report.PeriodStart.Date != request.PeriodStart.Date)
+        {
+            return SaveResult.Invalid(nameof(CompensationDraftRequest.PeriodStart), $"That is not the first day of the employee's pay period: it starts on {report.PeriodStart:yyyy-MM-dd}.");
+        }
+
+        if (report.IsClosed)
+        {
+            return SaveResult.Invalid(nameof(CompensationDraftRequest.PeriodStart), "The pay period is closed: its decisions are locked.");
+        }
+
+        if (!await _db.Profiles.AnyAsync(p => p.Id == savedById, cancellationToken))
+        {
+            return SaveResult.Invalid(nameof(CompensationDraftRequest.EmployeeId), "The user who saves the draft does not exist.");
+        }
+
+        var errors = new Dictionary<string, string>();
+        var wanted = Validate(report, request.Lines, [], errors);
+        if (errors.Count > 0)
+        {
+            return SaveResult.Invalid(errors);
+        }
+
+        // The draft is the whole form as it was left: it replaces the period's earlier one.
+        var now = _clock.GetLocalNow().DateTime;
+        var earlier = await _db.PayCompensationDrafts
+            .Where(d => d.EmployeeId == request.EmployeeId && d.AttendanceDate >= report.PeriodStart && d.AttendanceDate <= report.PeriodEnd)
+            .ToListAsync(cancellationToken);
+        _db.PayCompensationDrafts.RemoveRange(earlier);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        foreach (var item in wanted)
+        {
+            _db.PayCompensationDrafts.Add(new PayCompensationDraft
+            {
+                EmployeeId = request.EmployeeId,
+                AttendanceDate = DateTime.SpecifyKind(item.Line.Date.Date, DateTimeKind.Unspecified),
+                LineKind = Enum.Parse<CompensationLineKind>(item.Line.LineKind),
+                Choice = item.Choice,
+                Note = item.Note,
+                SavedById = savedById,
+                SavedAt = now,
+            });
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
         return SaveResult.Success(wanted.Count);
     }
 
@@ -404,6 +441,71 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
         Summary = report.Summary,
     };
 
+    /// <summary>
+    /// Checks the lines of a request against the report: each must be a line that exists and can be decided now, with a choice it offers, once, and
+    /// a note of at most 500 characters. A refusal is added to <paramref name="errors"/> under the line's key.
+    /// </summary>
+    private static List<Wanted> Validate(CompensationReport report, IReadOnlyList<CompensationLineDecision> items, HashSet<(DateTime Date, string LineKind)> chosen, Dictionary<string, string> errors)
+    {
+        var wanted = new List<Wanted>();
+        foreach (var (item, index) in items.Select((l, i) => (l, i)))
+        {
+            var key = $"Lines[{index}]";
+            var line = report.Lines.FirstOrDefault(l => l.Date.Date == item.Date.Date && l.LineKind == item.LineKind && !l.IsCoveredByLeave);
+            var sick = item.Decision == CompensationCalculator.SickLeaveChoice;
+            var decision = CompensationDecisionKind.Ignore;
+            if (line is null || line.LineKind == CompensationLine.Penalty)
+            {
+                errors[key] = $"There is no {item.LineKind} line on {item.Date:yyyy-MM-dd} to decide.";
+            }
+            else if (!sick && (!Enum.TryParse(item.Decision, out decision) || !Enum.IsDefined(decision)))
+            {
+                errors[key] = $"'{item.Decision}' is not a decision. Use one of: {string.Join(", ", CompensationDecisionRequest.Decisions)}.";
+            }
+            else if (!line.AllowedDecisions.Contains(item.Decision))
+            {
+                errors[key] = line.AllowedDecisions.Count == 0
+                    ? $"The {line.LineKind} line of {line.Date:yyyy-MM-dd} can't be decided now."
+                    : $"{item.Decision} is not allowed for the {line.LineKind} line of {line.Date:yyyy-MM-dd}. Use one of: {string.Join(", ", line.AllowedDecisions)}.";
+            }
+            else if (!chosen.Add((line.Date.Date, line.LineKind)))
+            {
+                errors[key] = $"The {line.LineKind} line of {line.Date:yyyy-MM-dd} is decided twice in this request.";
+            }
+            else if (item.Note is { Length: > NoteMaxLength })
+            {
+                errors[key] = $"The note can be at most {NoteMaxLength} characters.";
+            }
+            else
+            {
+                if (sick)
+                {
+                    decision = CompensationDecisionKind.PaidLeave;
+                }
+
+                var leaveType = decision == CompensationDecisionKind.UnpaidLeave ? nameof(LeaveType.Unpaid)
+                    : sick ? CompensationCalculator.SickLeaveType
+                    : item.LeaveType ?? nameof(LeaveType.Annual);
+                if (decision == CompensationDecisionKind.PaidLeave && !CompensationDecisionRequest.PaidLeaveTypes.Contains(leaveType, StringComparer.Ordinal))
+                {
+                    errors[key] = $"Paid leave can be {string.Join(", ", CompensationDecisionRequest.PaidLeaveTypes)}.";
+                }
+                else
+                {
+                    wanted.Add(new Wanted(line, decision, leaveType, string.IsNullOrWhiteSpace(item.Note) ? null : item.Note.Trim(), key, item.Decision));
+                }
+            }
+        }
+
+        return wanted;
+    }
+
+    private static string AbsentReason(HashSet<DateTime> dates)
+    {
+        var shown = string.Join(", ", dates.OrderBy(d => d).Take(5).Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        return $"{dates.Count} day(s) of the period have no punch and no leave decision yet ({shown}{(dates.Count > 5 ? ", ..." : string.Empty)}): decide them first.";
+    }
+
     private static string? CannotCloseReason(bool hasEnded, DateTime end, List<DateTime> notReady)
     {
         if (!hasEnded)
@@ -514,7 +616,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             .ToListAsync(cancellationToken);
         var unsettled = await _db.AttendanceExceptions.AsNoTracking()
             .Where(e => ids.Contains(e.EmployeeId) && e.Status != AttendanceExceptionStatus.Closed && e.AttendanceDate >= start && e.AttendanceDate < next)
-            .Select(e => new { e.EmployeeId, e.AttendanceDate })
+            .Select(e => new { e.EmployeeId, e.AttendanceDate, e.ExceptionType })
             .ToListAsync(cancellationToken);
         var closed = await _db.PayPeriods.AsNoTracking()
             .Where(p => p.IsClosed && p.StartDate <= end && p.EndDate >= start && (p.EmployeeId == null || ids.Contains(p.EmployeeId.Value)))
@@ -525,7 +627,11 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             .Where(d => ids.Contains(d.EmployeeId) && d.AttendanceDate >= start && d.AttendanceDate < next)
             .OrderBy(d => d.Id)
             .ToListAsync(cancellationToken);
-        var deciderIds = decisions.Select(d => d.DecidedById).Distinct().ToList();
+        var allDrafts = await _db.PayCompensationDrafts.AsNoTracking()
+            .Where(d => ids.Contains(d.EmployeeId) && d.AttendanceDate >= start && d.AttendanceDate < next)
+            .OrderBy(d => d.Id)
+            .ToListAsync(cancellationToken);
+        var deciderIds = decisions.Select(d => d.DecidedById).Concat(allDrafts.Select(d => d.SavedById)).Distinct().ToList();
         var deciders = await _db.Profiles.AsNoTracking()
             .Where(p => deciderIds.Contains(p.Id))
             .Select(p => new { p.Id, Name = p.FirstName + " " + p.LastName })
@@ -562,19 +668,33 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                 .Select(d => CompensationCalculator.CoveredLine(d, deciders)));
 
             var isClosed = closed.Any(p => p.EmployeeId == employee.Id);
-            var ordered = CompensationCalculator.Arrange(lines, isClosed);
+
+            // A day with no punch at all is not an exception here: it is under time to decide (with leave), unless a leave decision already covers it.
+            var covered = mine
+                .Where(d => d.Decision is CompensationDecisionKind.PaidLeave or CompensationDecisionKind.UnpaidLeave && CompensationCalculator.ParseIds(d.LeaveIds).Any(existingLeaves.Contains))
+                .Select(d => d.AttendanceDate.Date)
+                .ToHashSet();
+            var absent = employee.Hourly || isClosed
+                ? []
+                : await AbsentLinesAsync(employee.Id, start, end, unsettled.Where(e => e.EmployeeId == employee.Id).Select(e => (e.AttendanceDate.Date, e.ExceptionType)).ToList(), days, periods, covered, cancellationToken);
+            lines.AddRange(absent);
+
+            var drafts = allDrafts.Where(d => d.EmployeeId == employee.Id).ToList();
+            var ordered = CompensationCalculator.Arrange(lines, isClosed, drafts);
 
             // The days with attendance data that payroll may not pay for yet; a day inside a period closed for the company is not waiting for anything.
             var payableDates = days.Select(d => d.AttendanceDate.Date).ToHashSet();
+            var absentDates = absent.Select(l => l.Date.Date).ToHashSet();
             var notReady = summaries.Where(s => s.EmployeeId == employee.Id).Select(s => s.AttendanceDate.Date)
                 .Concat(unsettled.Where(e => e.EmployeeId == employee.Id).Select(e => e.AttendanceDate.Date))
                 .Distinct()
-                .Where(d => !payableDates.Contains(d) && !closed.Any(p => p.EmployeeId == null && p.StartDate.Date <= d && d <= p.EndDate.Date))
+                .Where(d => !payableDates.Contains(d) && !absentDates.Contains(d) && !closed.Any(p => p.EmployeeId == null && p.StartDate.Date <= d && d <= p.EndDate.Date))
                 .OrderBy(d => d)
                 .ToList();
 
             var hasEnded = end < today;
-            var cannotClose = isClosed ? null : CannotCloseReason(hasEnded, end, notReady);
+            var cannotClose = isClosed ? null : CannotCloseReason(hasEnded, end, notReady) ?? (absentDates.Count > 0 ? AbsentReason(absentDates) : null);
+            var latestDraft = ordered.Where(l => l.DraftDecision is not null).Select(l => drafts.FirstOrDefault(d => d.AttendanceDate.Date == l.Date.Date && d.LineKind.ToString() == l.LineKind)).Where(d => d is not null).MaxBy(d => d!.SavedAt);
 
             reports[employee.Id] = new CompensationReport
             {
@@ -591,6 +711,8 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                 Days = CompensationCalculator.DaysOf(days, ordered),
                 Summary = CompensationCalculator.Summarise(days, ordered),
                 NotReadyDays = notReady,
+                DraftSavedAt = latestDraft?.SavedAt,
+                DraftSavedByName = latestDraft is null ? null : deciders.GetValueOrDefault(latestDraft.SavedById),
                 CanClose = !isClosed && cannotClose is null,
                 CannotCloseReason = cannotClose,
             };
@@ -599,7 +721,61 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
         return reports;
     }
 
+    /// <summary>
+    /// The days of the period on which the employee had a shift and no punch at all. The engine raises a no-show exception for such a day; the
+    /// report takes it out of the exceptions and treats the scheduled time as under time, to be covered by leave. A day with any other open exception,
+    /// a day payroll already pays for and a day a leave decision covers is not one.
+    /// </summary>
+    private async Task<List<CompensationLine>> AbsentLinesAsync(
+        int employeeId,
+        DateTime start,
+        DateTime end,
+        List<(DateTime Date, AttendanceExceptionType Type)> open,
+        IReadOnlyList<PayrollAttendanceDay> payable,
+        IReadOnlyList<ExcusedPeriod> periods,
+        HashSet<DateTime> covered,
+        CancellationToken cancellationToken)
+    {
+        var payableDates = payable.Select(d => d.AttendanceDate.Date).ToHashSet();
+        var dates = open
+            .GroupBy(o => o.Date)
+            .Where(g => g.All(o => o.Type == AttendanceExceptionType.NoShow) && !payableDates.Contains(g.Key) && !covered.Contains(g.Key))
+            .Select(g => g.Key)
+            .OrderBy(d => d)
+            .ToList();
+        if (dates.Count == 0)
+        {
+            return [];
+        }
+
+        var resolved = (await _schedules.ResolveShiftsInRangeAsync(employeeId, start, end, cancellationToken)).ToDictionary(r => r.Date.Date);
+        var lines = new List<CompensationLine>();
+        foreach (var date in dates)
+        {
+            if (!resolved.TryGetValue(date, out var day))
+            {
+                continue;
+            }
+
+            var minutes = 0;
+            foreach (var shift in day.Shifts)
+            {
+                var hours = shift.BreakTime ? Set.TimeSpan(shift.StartTime, shift.EndTime, shift.BreakStartTime, shift.BreakEndTime) : Set.TimeSpan(shift.StartTime, shift.EndTime);
+                var excused = periods.Where(p => p.Kind == ExcusedKind.Leave && !p.IsWholeDay).Sum(p => p.OverlapMinutes(shift.StartsAt, shift.EndsAt));
+                minutes += Math.Max(0, (int)Math.Round(hours * 60, MidpointRounding.AwayFromZero) - excused);
+            }
+
+            if (minutes > 0)
+            {
+                var scheduled = string.Join("; ", day.Shifts.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.StartsAt:HH:mm}–{s.EndsAt:HH:mm}")));
+                lines.Add(CompensationCalculator.AbsentLine(date, scheduled, minutes));
+            }
+        }
+
+        return lines;
+    }
+
     private sealed record Who(int Id, string Number, string Name, bool Hourly);
 
-    private sealed record Wanted(CompensationLine Line, CompensationDecisionKind Decision, string LeaveType, string? Note, string Key);
+    private sealed record Wanted(CompensationLine Line, CompensationDecisionKind Decision, string LeaveType, string? Note, string Key, string Choice);
 }

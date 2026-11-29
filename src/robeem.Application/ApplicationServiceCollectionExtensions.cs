@@ -26,6 +26,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IEmployeeService, EmployeeService>();
         services.AddScoped<IHolidayService, HolidayService>();
         services.AddScoped<ILeaveService, LeaveService>();
+        services.AddScoped<ILeaveBalanceService, LeaveBalanceService>();
+        services.AddScoped<ILeaveRequestService, LeaveRequestService>();
         services.AddScoped<IEmployeeAbsenceCalendar, HrAbsenceCalendar>();
         services.AddScoped<ISeedContributor, HolidaySeedContributor>();
         services.AddScoped<ITimeScheduleService, TimeScheduleService>();

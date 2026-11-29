@@ -46,10 +46,13 @@
                 <option value="">— No employee —</option>
                 @foreach (var actor in Model.Actors)
                 {
-                    <option value="@actor.Id" selected="@(current?.EmployeeId == actor.Id)">@actor.Name</option>
+                    <option value="@actor.Id" data-manager="@(actor.IsManager ? "true" : "false")" selected="@(current?.EmployeeId == actor.Id)">@actor.Name@(actor.IsManager ? " (manager)" : string.Empty)</option>
                 }
             </select>
-            <div class="form-text">Proposing, deciding and reviewing need an employee: they are recorded against this person.</div>
+            <div class="form-text">
+                Proposing, deciding and reviewing need an employee: they are recorded against this person. Choosing an employee ticks the roles they start with:
+                every role for a manager, Employee alone for anyone else. Change the ticks as you like.
+            </div>
         </div>
 
         <fieldset class="mb-3">
@@ -86,6 +89,23 @@
         </form>
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        // Choosing an employee ticks the roles they start with (the server does the same when none is ticked): a manager holds every role, anyone else Employee.
+        (function () {
+            var select = document.getElementById('employeeId');
+            select.addEventListener('change', function () {
+                var option = select.options[select.selectedIndex];
+                var chosen = !!select.value;
+                var manager = chosen && option.dataset.manager === 'true';
+                document.querySelectorAll('input[name="roles"]').forEach(function (box) {
+                    box.checked = chosen && (manager || box.value === 'Employee');
+                });
+            });
+        })();
+    </script>
+}
 
 @if (current is not null)
 {

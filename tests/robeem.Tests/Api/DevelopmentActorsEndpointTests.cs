@@ -25,7 +25,7 @@ public sealed class DevelopmentActorsEndpointTests
         Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
         Assert.Equal(HttpStatusCode.OK, employee.StatusCode);
         var actors = await anonymous.Content.ReadFromJsonAsync<List<ActorOption>>();
-        Assert.Equal([(3, "Grace Hopper (M-1)"), (4, "Alan Turing (H-1)")], actors!.Select(a => (a.Id, a.Name)));
+        Assert.Equal([(3, "Grace Hopper (M-1)", true), (4, "Alan Turing (H-1)", false)], actors!.Select(a => (a.Id, a.Name, a.IsManager)));
     }
 
     [Fact]
@@ -70,6 +70,8 @@ public sealed class DevelopmentActorsEndpointTests
                 new ManagerOption { Id = 3, Name = "Grace Hopper (M-1)" },
                 new ManagerOption { Id = 4, Name = "Alan Turing (H-1)" },
             ]);
+
+        public Task<IReadOnlyList<int>> ListManagerIdsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<int>>([3]);
 
         public Task<PagedResult<EmployeeListItem>> ListAsync(string? search, bool includeInactive, int page, int pageSize, EmployeeSortField sort, bool descending, CancellationToken cancellationToken) => throw new NotSupportedException();
 

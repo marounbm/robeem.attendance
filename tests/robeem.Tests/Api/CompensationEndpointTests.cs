@@ -36,6 +36,7 @@ public sealed class CompensationEndpointTests : IAsyncDisposable
         ["GET", "api/attendance/payroll/compensation/days", null!],
         ["GET", "api/attendance/payroll/compensation/5", null!],
         ["POST", "api/attendance/payroll/compensation/decisions", """{"employeeId":5,"periodStart":"2026-10-01","lines":[]}"""],
+        ["PUT", "api/attendance/payroll/compensation/draft", """{"employeeId":5,"periodStart":"2026-10-01","lines":[]}"""],
         ["POST", "api/attendance/payroll/compensation/close", """{"employeeId":5,"periodStart":"2026-10-01"}"""],
         ["POST", "api/attendance/payroll/compensation/close-all", """{"mode":"Latest"}"""],
         ["POST", "api/attendance/payroll/compensation/reopen", """{"employeeId":5,"periodStart":"2026-10-01","reason":"late fix"}"""],
@@ -78,6 +79,22 @@ public sealed class CompensationEndpointTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Forbidden, noIdentity.StatusCode);
         var (request, by) = Assert.Single(_compensation.Decisions);
         Assert.Equal((7, 5, "Ignore"), (by, request.EmployeeId, request.Lines.Single().Decision));
+    }
+
+    [Fact]
+    public async Task ADraft_IsSavedByTheSignedInUser_AndARefusalIsA400()
+    {
+        var body = """{"employeeId":5,"periodStart":"2026-10-01","savedById":999,"lines":[{"date":"2026-10-05","lineKind":"Undertime","decision":"SickLeave"}]}""";
+
+        var saved = await Send("PUT", "api/attendance/payroll/compensation/draft", Payroll, body);
+        var noIdentity = await Send("PUT", "api/attendance/payroll/compensation/draft", TestApi.As(null, AttendanceRoles.PayrollAdministrator), body);
+        _compensation.Result = SaveResult.Invalid("Lines[0]", "Overtime is not allowed.");
+        var refused = await Send("PUT", "api/attendance/payroll/compensation/draft", Payroll, body);
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, noIdentity.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal((7, 5, "SickLeave"), (_compensation.Drafts[0].SavedBy, _compensation.Drafts[0].Request.EmployeeId, _compensation.Drafts[0].Request.Lines.Single().Decision));
     }
 
     [Fact]
@@ -171,6 +188,8 @@ public sealed class CompensationEndpointTests : IAsyncDisposable
 
         public List<(CompensationDecisionRequest Request, int DecidedBy)> Decisions { get; } = [];
 
+        public List<(CompensationDraftRequest Request, int SavedBy)> Drafts { get; } = [];
+
         public List<(string? Search, string? Mode, DateTime? Date, int Page, int PageSize)> Lists { get; } = [];
 
         public List<(string? Search, string? Mode, DateTime? Date)> CloseAlls { get; } = [];
@@ -206,6 +225,13 @@ public sealed class CompensationEndpointTests : IAsyncDisposable
         {
             Calls.Add("decide");
             Decisions.Add((request, decidedById));
+            return Task.FromResult(Result);
+        }
+
+        public Task<SaveResult> SaveDraftAsync(CompensationDraftRequest request, int savedById, CancellationToken cancellationToken)
+        {
+            Calls.Add("draft");
+            Drafts.Add((request, savedById));
             return Task.FromResult(Result);
         }
 

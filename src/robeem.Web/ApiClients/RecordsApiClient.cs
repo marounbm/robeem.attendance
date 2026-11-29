@@ -23,7 +23,7 @@ public sealed class RecordsApiClient : IRecordsApiClient
         return await ApiResponses.ReadAsync<List<EmployeeOption>>(response, cancellationToken);
     }
 
-    public async Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, CancellationToken cancellationToken)
+    public async Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, CancellationToken cancellationToken)
     {
         var query = new Dictionary<string, string?>
         {
@@ -73,6 +73,11 @@ public sealed class RecordsApiClient : IRecordsApiClient
         if (inferred is { } infer)
         {
             query["inferred"] = infer ? "true" : "false";
+        }
+
+        if (overtime is { } over)
+        {
+            query["overtime"] = over ? "true" : "false";
         }
 
         using var response = await _http.GetAsync(QueryHelpers.AddQueryString(Path, query), cancellationToken);

@@ -61,6 +61,22 @@ public sealed class AttendanceCompensationController : ControllerBase
         return result.Succeeded ? new CompensationDecidedResponse { Decided = result.Id!.Value } : Failure(result);
     }
 
+    /// <summary>
+    /// Saves the choices of an employee's pay period as a draft, replacing the earlier one. A draft adds no leave and changes no total; approving
+    /// the lines (<c>decisions</c>) applies them and finishes the draft.
+    /// </summary>
+    [HttpPut("draft")]
+    public async Task<ActionResult<CompensationDecidedResponse>> SaveDraft(CompensationDraftRequest request, CancellationToken cancellationToken)
+    {
+        if (_user.EmployeeId is not { } savedBy)
+        {
+            return Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your account is not linked to an employee (no employee_id claim).");
+        }
+
+        var result = await _compensation.SaveDraftAsync(request, savedBy, cancellationToken);
+        return result.Succeeded ? new CompensationDecidedResponse { Decided = result.Id!.Value } : Failure(result);
+    }
+
     /// <summary>Closes the employee's pay period. Refused while it has not ended or has days that are not ready.</summary>
     [HttpPost("close")]
     public async Task<IActionResult> Close(CompensationCloseRequest request, CancellationToken cancellationToken)

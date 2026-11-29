@@ -14,6 +14,13 @@ public sealed class RecordDayListItem
 
     public DateTime AttendanceDate { get; init; }
 
+    /// <summary>
+    /// Gets the number of the sequence the day is in: the cycle of the employee's time schedule (a week for the Standard Week, longer for a rotation), or the
+    /// calendar week, Monday to Sunday, for an employee with no schedule to read. Days of one sequence share a number and the next sequence's is one more, so a
+    /// screen alternates its colors by whether the number is even. It is set when the page is read.
+    /// </summary>
+    public int SequenceNumber { get; set; }
+
     public TimeSpan TotalWorkingHours { get; init; }
 
     public TimeSpan TotalOvertimeHours { get; init; }

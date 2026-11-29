@@ -41,7 +41,29 @@ public sealed class CompensationWebTests
         Assert.Null(request.UndecidedUndertime);
         var redirect = Assert.IsType<RedirectToActionResult>(result);
         Assert.Equal(("Employee", 5, "Containing", "2026-10-08"), (redirect.ActionName, redirect.RouteValues!["id"], redirect.RouteValues["mode"], redirect.RouteValues["date"]));
-        Assert.Contains("recorded", (string)controller.TempData["StatusMessage"]!);
+        Assert.Contains("approved", (string)controller.TempData["StatusMessage"]!);
+    }
+
+    [Fact]
+    public async Task SavingADraft_SendsTheSameLinesAsADraft_AndSaysNothingWasApplied()
+    {
+        var client = new FakeCompensation();
+        var controller = WithTempData(new CompensationController(client));
+        var form = new CompensationDecideForm
+        {
+            EmployeeId = 5,
+            PeriodStart = October,
+            Mode = CompensationIndexViewModel.Latest,
+            Lines = [new CompensationLineChoice { Date = new DateTime(2026, 10, 7), LineKind = "Undertime", Decision = "SickLeave", Note = " flu " }],
+        };
+
+        var result = await controller.SaveDraft(form, CancellationToken.None);
+
+        var draft = Assert.Single(client.Drafts);
+        Assert.Equal((5, October, "SickLeave", "flu"), (draft.EmployeeId, draft.PeriodStart, draft.Lines.Single().Decision, draft.Lines.Single().Note));
+        Assert.Empty(client.Decisions);
+        Assert.Equal("Employee", Assert.IsType<RedirectToActionResult>(result).ActionName);
+        Assert.Contains("Nothing is applied", (string)controller.TempData["StatusMessage"]!);
     }
 
     [Fact]
@@ -353,6 +375,8 @@ public sealed class CompensationWebTests
 
         public List<CompensationDecisionRequest> Decisions { get; } = [];
 
+        public List<CompensationDraftRequest> Drafts { get; } = [];
+
         public List<CompensationReopenRequest> Reopens { get; } = [];
 
         public CompensationCloseAllResult CloseAll { get; set; } = new() { Closed = 3 };
@@ -390,6 +414,12 @@ public sealed class CompensationWebTests
         public Task<ApiSaveResult> DecideAsync(CompensationDecisionRequest request, CancellationToken cancellationToken)
         {
             Decisions.Add(request);
+            return Task.FromResult(Result);
+        }
+
+        public Task<ApiSaveResult> SaveDraftAsync(CompensationDraftRequest request, CancellationToken cancellationToken)
+        {
+            Drafts.Add(request);
             return Task.FromResult(Result);
         }
 

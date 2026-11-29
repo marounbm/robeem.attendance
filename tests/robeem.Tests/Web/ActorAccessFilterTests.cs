@@ -22,6 +22,8 @@ public sealed class ActorAccessFilterTests
 {
     [Theory]
     [InlineData(typeof(ApprovalsController), "Index", new[] { "Employee" })]
+    [InlineData(typeof(RecordsController), "Index", new[] { "Employee" })]
+    [InlineData(typeof(RecordsController), "Day", new[] { "Employee" })]
     [InlineData(typeof(PayrollController), "Index", new[] { "HRAdministrator" })]
     [InlineData(typeof(PoliciesController), "Index", new[] { "Manager" })]
     [InlineData(typeof(AuditController), "Index", new[] { "Employee", "Manager" })]
@@ -36,11 +38,9 @@ public sealed class ActorAccessFilterTests
     [InlineData(typeof(ApprovalsController), "Index", "Manager")]
     [InlineData(typeof(ApprovalsController), "Decide", "Manager")]
     [InlineData(typeof(ApprovalsController), "Decide", "HRAdministrator")]
-    [InlineData(typeof(RecordsController), "Index", "Employee")]
+    [InlineData(typeof(RecordsController), "Index", "Manager")]
     [InlineData(typeof(RecordsController), "Day", "Manager")]
-    [InlineData(typeof(ExceptionsController), "Index", "Employee")]
     [InlineData(typeof(ExceptionsController), "Accept", "HRAdministrator")]
-    [InlineData(typeof(ExceptionsController), "AcceptGroup", "HRAdministrator")]
     public void AnActorWithNoEmployee_IsTurnedAwayWithTheReason_WhereTheApiNeedsOne(Type controller, string action, string role)
     {
         var context = Run(controller, action, employeeId: null, [role]);
@@ -54,7 +54,6 @@ public sealed class ActorAccessFilterTests
     [InlineData(typeof(ApprovalsController), "Index", "HRAdministrator")]
     [InlineData(typeof(RecordsController), "Index", "HRAdministrator")]
     [InlineData(typeof(RecordsController), "Reprocess", "HRAdministrator")]
-    [InlineData(typeof(ExceptionsController), "Index", "HRAdministrator")]
     [InlineData(typeof(EmployeesController), "Index", "HRAdministrator")]
     public void HrWithNoEmployee_MayOpenWhatNeedsNoEmployeeOfTheirOwn(Type controller, string action, string role)
     {

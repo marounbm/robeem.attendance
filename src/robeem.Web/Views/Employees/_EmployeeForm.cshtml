@@ -85,6 +85,14 @@
             </div>
             <span asp-validation-for="Input.TimeScheduleId" class="text-danger small"></span>
         </div>
+        <div class="col-md-4">
+            <label asp-for="Input.AnnualLeaveDays" class="form-label"></label>
+            <input asp-for="Input.AnnualLeaveDays" type="number" min="0" max="366" step="0.5" class="form-control" />
+            <div class="form-text">
+                The days of annual leave allowed in a working year, January to December. Leave it empty if none is set; the Leaves screen then shows no balance.
+            </div>
+            <span asp-validation-for="Input.AnnualLeaveDays" class="text-danger small"></span>
+        </div>
         <div class="col-md-6">
             <label asp-for="Input.ManagerId" class="form-label"></label>
             <select asp-for="Input.ManagerId" class="form-select"

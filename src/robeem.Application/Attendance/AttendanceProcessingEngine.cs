@@ -102,6 +102,14 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
             .Select(i => (i.Shift, Calculation: ShiftAttendanceCalculator.Calculate(i.Shift, i.Punches, policy, excused, rules)))
             .ToList();
 
+        // Work outside the schedule is overtime: all the work of a public holiday, and work with no shift (a weekend of a Monday-to-Friday week, any day off).
+        // Hourly staff have no schedule to be outside of. Only a complete day is counted: with a punch missing the time worked is not known.
+        var isHoliday = excused.Any(p => p.IsWholeDay && p.Date == day && p.Kind == ExcusedKind.Holiday);
+        if (!isHourly)
+        {
+            calculated = calculated.Select(c => c.Shift is null || isHoliday ? (c.Shift, Calculation: WorkOutsideScheduleIsOvertime(c.Calculation)) : c).ToList();
+        }
+
         // e. Exceptions, after the pairing: raised once, and closed when the problem is gone.
         var now = _clock.GetLocalNow().DateTime;
         var detected = new List<(int? ShiftId, DetectedException Detected)>();
@@ -114,7 +122,7 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         var exceptions = await ReconcileExceptionsAsync(employeeId, day, detected, now, excuseNote, cancellationToken);
 
         // f. Records, versioned. A shift with an exception that isn't closed is never auto-Approved.
-        var (current, result) = await WriteRecordsAsync(employeeId, day, calculated, policy, exceptions.ShiftsWithActive, isHourly, rules.Version, cancellationToken);
+        var (current, result) = await WriteRecordsAsync(employeeId, day, calculated, policy, exceptions.ShiftsWithActive, rules.Version, cancellationToken);
 
         // g. The day summary.
         var timeOff = calculated.Where(c => c.Shift is not null).Sum(c => ExcusedTime.UnionMinutes(excused, c.Shift!.StartsAt, c.Shift.EndsAt));
@@ -128,6 +136,14 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         await _audit.FlushNewAsync(cancellationToken);
         return result with { ExceptionsRaised = exceptions.Raised, ExceptionsResolved = exceptions.Resolved };
     }
+
+    /// <summary>
+    /// Counts all the work of a complete calculation as overtime. Nothing was scheduled, so nothing can be late, early or short.
+    /// </summary>
+    private static ShiftCalculation WorkOutsideScheduleIsOvertime(ShiftCalculation calculation) =>
+        calculation.IsComplete && calculation.WorkingHours > TimeSpan.Zero
+            ? calculation with { OvertimeMinutes = (int)calculation.WorkingHours.TotalMinutes, LateMinutes = 0, EarlyDepartureMinutes = 0, ShortfallMinutes = 0 }
+            : calculation;
 
     private static List<ShiftWindow> BuildWindows(IReadOnlyList<ShiftResolution> resolutions)
     {
@@ -196,12 +212,11 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         return result;
     }
 
-    private static AttendanceRecord BuildRecord(int employeeId, DateTime day, ResolvedShift? shift, ShiftCalculation calculation, AttendancePolicy policy, bool hasActiveException, bool isHourly)
+    private static AttendanceRecord BuildRecord(int employeeId, DateTime day, ResolvedShift? shift, ShiftCalculation calculation, AttendancePolicy policy, bool hasActiveException)
     {
-        // Auto-approved only when complete, scheduled, free of overtime that needs pre-approval, and
-        // free of exceptions that aren't closed (CLAUDE.md §1.5, study §11.3). Hourly staff have no shift: work outside one is normal.
-        var needsReview = (shift is null && !isHourly)
-            || hasActiveException
+        // Auto-approved only when complete, free of overtime that needs pre-approval, and free of exceptions that aren't closed
+        // (CLAUDE.md §1.5, study §11.3). Work outside the schedule is overtime (see ProcessEmployeeDayAsync), so it needs no review of its own.
+        var needsReview = hasActiveException
             || !calculation.IsComplete
             || (calculation.OvertimeMinutes > 0 && policy.RequiresOvertimePreApproval);
 
@@ -423,7 +438,6 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         List<(ResolvedShift? Shift, ShiftCalculation Calculation)> calculated,
         AttendancePolicy policy,
         HashSet<int?> shiftsWithActiveException,
-        bool isHourly,
         int ruleSetVersion,
         CancellationToken cancellationToken)
     {
@@ -459,7 +473,7 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         foreach (var (shift, calculation) in calculated)
         {
             var hasActiveException = shiftsWithActiveException.Contains(shift?.TimeScheduleShiftId);
-            var candidate = BuildRecord(employeeId, day, shift, calculation, policy, hasActiveException, isHourly);
+            var candidate = BuildRecord(employeeId, day, shift, calculation, policy, hasActiveException);
             candidate.RuleSetVersion = ruleSetVersion;
             var versions = existing.Where(r => r.TimeScheduleShiftId == candidate.TimeScheduleShiftId).ToList();
             var previous = versions.Where(r => r.IsCurrent).OrderByDescending(r => r.Version).FirstOrDefault();

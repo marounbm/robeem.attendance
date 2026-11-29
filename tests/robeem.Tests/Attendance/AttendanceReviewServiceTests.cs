@@ -213,7 +213,7 @@ public sealed class AttendanceReviewServiceTests : AttendanceEngineTestBase
     [Fact]
     public async Task TheQueue_NamesWhyEachRecordNeedsReview()
     {
-        // Overtime (Monday) and work on a day off (Tuesday, no shift), and a day still running (Wednesday).
+        // Overtime (Monday) and work on a day off (Tuesday, no shift: all of it is overtime, so it waits for pre-approval as overtime).
         AssignSchedule(StandardDay);
         AddDefaultPolicy(p => p.RequiresOvertimePreApproval = true);
         AddPunch(NormalizedEventType.CheckIn, Monday.At(8, 0));
@@ -227,7 +227,7 @@ public sealed class AttendanceReviewServiceTests : AttendanceEngineTestBase
 
         var reasons = (await ListAsync(_managerId, isHr: false)).OrderBy(i => i.AttendanceDate).Select(i => i.Reason);
 
-        Assert.Equal(["Overtime", "UnscheduledWork"], reasons);
+        Assert.Equal(["Overtime", "Overtime"], reasons);
     }
 
     [Fact]

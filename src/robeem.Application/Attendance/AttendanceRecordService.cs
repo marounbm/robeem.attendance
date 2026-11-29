@@ -105,6 +105,14 @@ public sealed class AttendanceRecordService : IAttendanceRecordService
                     || r.ActualBreakInSource == AttendancePunchSource.Inferred)) == inferred);
         }
 
+        // A day with overtime: work over the schedule, or all the work of a day off or a holiday.
+        if (filter.Overtime is { } overtime)
+        {
+            days = overtime
+                ? days.Where(d => d.TotalOvertimeHours > TimeSpan.Zero)
+                : days.Where(d => d.TotalOvertimeHours <= TimeSpan.Zero);
+        }
+
         if (filter.OnlyWithExceptions)
         {
             days = days.Where(d => d.ExceptionCount > 0);
@@ -156,6 +164,7 @@ public sealed class AttendanceRecordService : IAttendanceRecordService
             })
             .ToListAsync(cancellationToken);
 
+        await AddSequencesAsync(_db, rows, cancellationToken);
         return new PagedResult<RecordDayListItem> { Items = rows, Total = total, Page = page, PageSize = pageSize };
     }
 
@@ -408,6 +417,35 @@ public sealed class AttendanceRecordService : IAttendanceRecordService
     /// The days in the order asked for. Whatever the column, ties are broken by date, then employee name, then id, always the same way round,
     /// so a page never overlaps the next and the order is the same on every request.
     /// </summary>
+    /// <summary>
+    /// Tells each day which sequence it is in: the cycle of its employee's time schedule. Staff paid by the hour, or on no schedule, are never compared with
+    /// one, so their sequence is the calendar week.
+    /// </summary>
+    private static async Task AddSequencesAsync(IRobeemDbContext db, List<RecordDayListItem> rows, CancellationToken cancellationToken)
+    {
+        var employeeIds = rows.Select(r => r.EmployeeId).Distinct().ToList();
+        if (employeeIds.Count == 0)
+        {
+            return;
+        }
+
+        var hourly = (await db.Profiles.AsNoTracking().Where(p => employeeIds.Contains(p.Id) && p.PayBasis == PayBasis.Hourly).Select(p => p.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var assignments = await db.TimeScheduleEmployees.AsNoTracking()
+            .Where(a => employeeIds.Contains(a.EmployeeId))
+            .Select(a => new { a.EmployeeId, a.TimeScheduleId })
+            .ToListAsync(cancellationToken);
+        var scheduleIds = assignments.Select(a => a.TimeScheduleId).Distinct().ToList();
+        var schedules = await db.TimeSchedules.AsNoTracking().Where(s => scheduleIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, cancellationToken);
+        var scheduleOf = assignments
+            .Where(a => !hourly.Contains(a.EmployeeId) && schedules.ContainsKey(a.TimeScheduleId))
+            .ToDictionary(a => a.EmployeeId, a => schedules[a.TimeScheduleId]);
+
+        foreach (var row in rows)
+        {
+            row.SequenceNumber = ScheduleSequences.NumberOf(scheduleOf.GetValueOrDefault(row.EmployeeId), row.AttendanceDate);
+        }
+    }
+
     private static IQueryable<AttendanceDaySummary> Sorted(IQueryable<AttendanceDaySummary> days, RecordSortField sort, bool descending)
     {
         IOrderedQueryable<AttendanceDaySummary> By<TKey>(Expression<Func<AttendanceDaySummary, TKey>> key) =>

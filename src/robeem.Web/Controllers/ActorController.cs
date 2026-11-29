@@ -57,6 +57,12 @@ public sealed class ActorController : Controller
             }
 
             name = actor.Name;
+
+            // No roles asked for: start from the employee's own, every role for a manager and Employee for anyone else.
+            if (chosen.Length == 0)
+            {
+                chosen = ActorPickerViewModel.DefaultRoles(actor.IsManager);
+            }
         }
         else
         {

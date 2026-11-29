@@ -1,0 +1,92 @@
+@using robeem.Contracts.HR.Leaves
+@model TeamLeavesViewModel
+@{
+    ViewData["Title"] = "Team leaves";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">Leave requests</h1>
+    <a class="btn btn-primary" asp-action="Apply" asp-route-employeeId="@Model.EmployeeId">Apply for an employee</a>
+</div>
+
+<partial name="_Tabs" />
+
+<p class="text-muted">
+    The leaves of your team in <strong>@Model.Year-01-01 to @Model.Year-12-31</strong>, newest first: a manager sees their direct reports, HR everyone.
+    <a asp-action="Team" asp-route-year="@Model.Year">Back to team balances</a>
+</p>
+
+<partial name="_StatusMessage" />
+
+<div class="d-flex align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" asp-action="TeamLeaves" asp-all-route-data="Model.ForYear(Model.Year - 1)" aria-label="The year before">« @(Model.Year - 1)</a>
+    <span class="fw-semibold">@Model.Year</span>
+    <a class="btn btn-sm btn-outline-secondary" asp-action="TeamLeaves" asp-all-route-data="Model.ForYear(Model.Year + 1)" aria-label="The year after">@(Model.Year + 1) »</a>
+</div>
+
+@if (Model.Balance is { } balance)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">@balance.EmployeeName <span class="text-muted small">(@balance.EmployeeNumber)</span></h2>
+            <dl class="row mb-0">
+                <dt class="col-sm-3 col-md-2">Allowed</dt>
+                <dd class="col-sm-9 col-md-4">@DisplayFormats.Days(balance.AllowedDays) days</dd>
+                <dt class="col-sm-3 col-md-2">Taken</dt>
+                <dd class="col-sm-9 col-md-4">@DisplayFormats.Days(balance.TakenDays) days</dd>
+                <dt class="col-sm-3 col-md-2">Left</dt>
+                <dd class="col-sm-9 col-md-4">
+                    @if (balance.RemainingDays is { } left)
+                    {
+                        <span class="@(left < 0 ? "text-danger fw-semibold" : null)">@DisplayFormats.Days(left) days</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted">No allowance is set on the employee's page.</span>
+                    }
+                </dd>
+                <dt class="col-sm-3 col-md-2">Other leave</dt>
+                <dd class="col-sm-9 col-md-4">@DisplayFormats.Days(balance.OtherLeaveDays) days</dd>
+            </dl>
+        </div>
+    </div>
+}
+
+<div class="card">
+    @if (Model.Leaves.Count == 0)
+    {
+        <div class="card-body text-muted">No leave in this year.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Employee</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">First day</th>
+                        <th scope="col">Last day</th>
+                        <th scope="col">Hours</th>
+                        <th scope="col">Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var leave in Model.Leaves)
+                    {
+                        <tr>
+                            <td>@leave.EmployeeName <span class="text-muted small">(@leave.EmployeeNumber)</span></td>
+                            <td>@leave.LeaveType</td>
+                            <td class="text-nowrap">@DisplayFormats.Date(leave.StartDate)</td>
+                            <td class="text-nowrap">@DisplayFormats.Date(leave.EndDate)</td>
+                            <td class="text-nowrap">@(leave.IsPartDay ? $"{leave.StartTime}–{leave.EndTime}" : "Whole day")</td>
+                            <td>@leave.Notes</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<partial name="_Pager" model="Model.Pager" />

@@ -22,6 +22,20 @@ main .card {
   font-weight: 600;
 }
 
+/* The days of one sequence of the employee's schedule (a week for the Standard Week) share a shade, and the next sequence has the other. */
+.table > tbody > tr.seq-even {
+  --bs-table-bg: #ffffff;
+}
+
+.table > tbody > tr.seq-odd {
+  --bs-table-bg: #e8f0fb;
+}
+
+/* A line where one sequence ends and the next begins. */
+.table > tbody > tr.seq-start > * {
+  border-top: 2px solid #6c757d;
+}
+
 /* A round marker next to a status: some punch type of that day was inferred, not given by the machine. */
 .inferred-dot {
   display: inline-block;

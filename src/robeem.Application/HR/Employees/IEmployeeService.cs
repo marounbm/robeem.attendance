@@ -20,6 +20,9 @@ public interface IEmployeeService
     /// <summary>Lists the active employees who can be chosen as a manager, except <paramref name="excludeEmployeeId"/> (nobody manages themselves).</summary>
     Task<IReadOnlyList<ManagerOption>> ListManagerOptionsAsync(int? excludeEmployeeId, CancellationToken cancellationToken);
 
+    /// <summary>Lists the ids of the employees who are the manager of at least one active employee.</summary>
+    Task<IReadOnlyList<int>> ListManagerIdsAsync(CancellationToken cancellationToken);
+
     /// <summary>Finds employees by part of the number or name, ignoring case, for a search box: at most 20, active ones first. An empty search finds none.</summary>
     Task<IReadOnlyList<EmployeeLookupItem>> LookupAsync(string? search, CancellationToken cancellationToken);
 

@@ -1,0 +1,142 @@
+@model LeaveFormViewModel
+@{
+    ViewData["Title"] = "Apply for a leave";
+}
+
+<h1 class="h3 mb-3">Apply for a leave for an employee</h1>
+
+@if (!Model.HasEmployee)
+{
+    <p class="text-muted">
+        Choose the employee the leave is for. A manager can apply for their direct reports; HR for anyone (search by number or name).
+    </p>
+
+    <form method="get" asp-action="Apply" class="row g-2 align-items-center mb-3" style="max-width: 40rem;">
+        <div class="col">
+            <input type="search" name="search" value="@Model.Search" class="form-control" placeholder="Search number or name" aria-label="Search employees" />
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-outline-secondary">Search</button>
+        </div>
+    </form>
+
+    <div class="card" style="max-width: 40rem;">
+        @if (Model.Matches.Count == 0)
+        {
+            <div class="card-body text-muted">
+                @(string.IsNullOrWhiteSpace(Model.Search) ? "Search for an employee to begin." : $"No employee you can apply for matches “{Model.Search}”.")
+            </div>
+        }
+        else
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var match in Model.Matches)
+                {
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <span>@match.Name <span class="text-muted">(@match.EmployeeNumber)</span></span>
+                        <a class="btn btn-sm btn-primary" asp-action="Apply" asp-route-employeeId="@match.Id">Choose</a>
+                    </li>
+                }
+            </ul>
+            @if (Model.Matches.Count == 20)
+            {
+                <div class="card-footer small text-muted">Showing the first 20; type more of the name or number to narrow it.</div>
+            }
+        }
+    </div>
+
+    <a class="btn btn-link mt-2" asp-action="Index">Back to the requests</a>
+}
+else
+{
+    <p class="text-muted">
+        You are the one who decides, so the leave is <strong>added at once</strong> to the employee's leaves. It is kept on record as a request you entered
+        for them.
+    </p>
+
+    <form method="post" asp-action="Apply" style="max-width: 48rem;">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+        <input type="hidden" asp-for="Input.EmployeeId" />
+
+        <div class="card mb-3">
+            <div class="card-body row g-3">
+                <div class="col-12">
+                    <div class="form-label">Employee</div>
+                    <div class="fw-semibold">
+                        @Model.EmployeeName <span class="text-muted">(@Model.EmployeeNumber)</span>
+                        <a class="btn btn-sm btn-link" asp-action="Apply" asp-route-employeeId="">Change employee</a>
+                    </div>
+                    <span asp-validation-for="Input.EmployeeId" class="text-danger small"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="Input.LeaveType" class="form-label"></label>
+                    <select asp-for="Input.LeaveType" class="form-select" asp-items="@(LeavesIndexViewModel.LeaveTypes.Select(t => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem(t, t)))"></select>
+                    <span asp-validation-for="Input.LeaveType" class="text-danger small"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="Input.StartDate" class="form-label"></label>
+                    <input asp-for="Input.StartDate" type="date" value="@Model.Input.StartDate.ToString("yyyy-MM-dd")" class="form-control" />
+                    <span asp-validation-for="Input.StartDate" class="text-danger small"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="Input.EndDate" class="form-label"></label>
+                    <input asp-for="Input.EndDate" type="date" value="@Model.Input.EndDate.ToString("yyyy-MM-dd")" class="form-control" />
+                    <span asp-validation-for="Input.EndDate" class="text-danger small"></span>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input asp-for="Input.IsPartDay" class="form-check-input" id="part-day" />
+                        <label asp-for="Input.IsPartDay" class="form-check-label"></label>
+                        <div class="form-text">Only one day. Give the hours the employee is away; an end earlier than the start runs into the next day.</div>
+                    </div>
+                </div>
+                <div class="col-md-3 part-day-field">
+                    <label asp-for="Input.StartTime" class="form-label"></label>
+                    <input asp-for="Input.StartTime" type="time" class="form-control" />
+                    <span asp-validation-for="Input.StartTime" class="text-danger small"></span>
+                </div>
+                <div class="col-md-3 part-day-field">
+                    <label asp-for="Input.EndTime" class="form-label"></label>
+                    <input asp-for="Input.EndTime" type="time" class="form-control" />
+                    <span asp-validation-for="Input.EndTime" class="text-danger small"></span>
+                </div>
+                <div class="col-12">
+                    <label asp-for="Input.Notes" class="form-label">Why (optional)</label>
+                    <textarea asp-for="Input.Notes" class="form-control" rows="2" maxlength="500"></textarea>
+                    <span asp-validation-for="Input.Notes" class="text-danger small"></span>
+                </div>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Add the leave</button>
+        <a class="btn btn-link" asp-action="Index">Cancel</a>
+    </form>
+}
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        // A leave of part of a day is on one day: the hours show only then, and the last day follows the first.
+        (function () {
+            var box = document.getElementById('part-day');
+            if (!box) {
+                return;
+            }
+
+            var fields = document.querySelectorAll('.part-day-field');
+            var endDate = document.getElementById('Input_EndDate');
+            var startDate = document.getElementById('Input_StartDate');
+            var sync = function () {
+                fields.forEach(function (field) { field.hidden = !box.checked; });
+                if (box.checked && startDate && endDate) {
+                    endDate.value = startDate.value;
+                }
+            };
+            box.addEventListener('change', sync);
+            if (startDate) {
+                startDate.addEventListener('change', function () { if (box.checked && endDate) { endDate.value = startDate.value; } });
+            }
+            sync();
+        })();
+    </script>
+}

@@ -52,6 +52,12 @@ namespace robeem.DataModel
         public PayBasis PayBasis { get; set; } = PayBasis.Scheduled;
 
         /// <summary>
+        /// Gets or sets the days of annual leave the employee is allowed in a working year (January to December); null when HR has not set it.
+        /// Only leaves of type Annual are taken from it. Halves are allowed.
+        /// </summary>
+        public decimal? AnnualLeaveDays { get; set; }
+
+        /// <summary>
         /// Gets or sets the employee's manager (another <see cref="Profile"/>); null when they have
         /// none. A manager decides the attendance corrections of their direct reports; for an
         /// employee with no manager, or an inactive one, HR decides.

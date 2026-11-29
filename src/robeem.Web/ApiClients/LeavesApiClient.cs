@@ -54,6 +54,28 @@ public sealed class LeavesApiClient : ILeavesApiClient
         return await ApiResponses.ReadAsync<PagedResult<LeaveListItem>>(response, cancellationToken);
     }
 
+    public async Task<PagedResult<LeaveBalanceItem>> ListBalancesAsync(int year, string? search, bool includeInactive, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var query = new Dictionary<string, string?>
+        {
+            ["year"] = year.ToString(CultureInfo.InvariantCulture),
+            ["page"] = page.ToString(CultureInfo.InvariantCulture),
+            ["pageSize"] = pageSize.ToString(CultureInfo.InvariantCulture),
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            query["search"] = search;
+        }
+
+        if (includeInactive)
+        {
+            query["includeInactive"] = "true";
+        }
+
+        using var response = await _http.GetAsync(QueryHelpers.AddQueryString($"{Path}/balances", query), cancellationToken);
+        return await ApiResponses.ReadAsync<PagedResult<LeaveBalanceItem>>(response, cancellationToken);
+    }
+
     public async Task<LeaveListItem?> GetAsync(int id, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ItemPath(id), cancellationToken);

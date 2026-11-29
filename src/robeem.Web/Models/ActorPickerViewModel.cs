@@ -19,4 +19,10 @@ public sealed class ActorPickerViewModel
     public IReadOnlyList<ActorOption> Actors { get; init; } = Array.Empty<ActorOption>();
 
     public ActingAs? Current { get; init; }
+
+    /// <summary>
+    /// The roles an employee starts with when none are picked: every role for a manager (of at least one active employee), otherwise
+    /// <c>Employee</c> alone.
+    /// </summary>
+    public static string[] DefaultRoles(bool isManager) => isManager ? [.. ActorProtocol.Roles] : ["Employee"];
 }

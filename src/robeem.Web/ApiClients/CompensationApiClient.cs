@@ -46,6 +46,12 @@ public sealed class CompensationApiClient : ICompensationApiClient
         return await ApiResponses.SaveAsync<CompensationDecisionRequest>(response, null, cancellationToken);
     }
 
+    public async Task<ApiSaveResult> SaveDraftAsync(CompensationDraftRequest request, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PutAsJsonAsync($"{Path}/draft", request, cancellationToken);
+        return await ApiResponses.SaveAsync<CompensationDraftRequest>(response, null, cancellationToken);
+    }
+
     public async Task<ApiSaveResult> CloseAsync(CompensationCloseRequest request, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsJsonAsync($"{Path}/close", request, cancellationToken);

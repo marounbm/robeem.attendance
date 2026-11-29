@@ -47,6 +47,7 @@ public sealed class CompensationController : Controller
             : NotFound();
     }
 
+    /// <summary>Approves the choices on the form: they become decisions, the leaves are added and the draft is finished.</summary>
     [HttpPost]
     public async Task<IActionResult> Decide(CompensationDecideForm form, CancellationToken cancellationToken)
     {
@@ -59,10 +60,21 @@ public sealed class CompensationController : Controller
         {
             var result = await _compensation.DecideAsync(request, cancellationToken);
             TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
-                ? "The decisions were recorded. A leave decision added leaves to the employee's leaves, and the day was calculated again."
+                ? "The decisions were approved. A leave decision added leaves to the employee's leaves, and the day was calculated again."
                 : result.MessageText;
         }
 
+        return BackToReport(form.EmployeeId, form.Mode, form.Date);
+    }
+
+    /// <summary>Saves the choices on the form as a draft: nothing is applied, and the choices can be changed and saved again.</summary>
+    [HttpPost]
+    public async Task<IActionResult> SaveDraft(CompensationDecideForm form, CancellationToken cancellationToken)
+    {
+        var result = await _compensation.SaveDraftAsync(form.ToDraftRequest(), cancellationToken);
+        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
+            ? "The draft was saved. Nothing is applied until you approve: no leave was added and the totals are unchanged."
+            : result.MessageText;
         return BackToReport(form.EmployeeId, form.Mode, form.Date);
     }
 

@@ -7,7 +7,10 @@ namespace robeem.Contracts.Attendance;
 public sealed class CompensationDecisionRequest
 {
     /// <summary>The decisions, as <c>CompensationDecisionKind</c> names them.</summary>
-    public static readonly IReadOnlyList<string> Decisions = ["Ignore", "Overtime", "PaidLeave", "UnpaidLeave", "Penalise"];
+    public static readonly IReadOnlyList<string> Decisions = ["Ignore", "Overtime", "PaidLeave", "SickLeave", "UnpaidLeave", "Penalise"];
+
+    /// <summary>The choices a draft can hold: what a line offers now (Penalise is no longer offered).</summary>
+    public static readonly IReadOnlyList<string> Choices = ["Ignore", "Overtime", "PaidLeave", "SickLeave", "UnpaidLeave"];
 
     /// <summary>The leave types a paid-leave decision can add (an unpaid-leave decision always adds Unpaid).</summary>
     public static readonly IReadOnlyList<string> PaidLeaveTypes = ["Annual", "Sick", "Other"];

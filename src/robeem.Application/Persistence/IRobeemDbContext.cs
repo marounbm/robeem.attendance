@@ -19,6 +19,8 @@ public interface IRobeemDbContext
 
     DbSet<EmployeeLeave> EmployeeLeaves { get; }
 
+    DbSet<LeaveRequest> LeaveRequests { get; }
+
     DbSet<TimeSchedule> TimeSchedules { get; }
 
     DbSet<OnDemandTimeSchedule> OnDemandTimeSchedules { get; }
@@ -64,6 +66,8 @@ public interface IRobeemDbContext
     DbSet<PayCycle> PayCycles { get; }
 
     DbSet<PayCompensationDecision> PayCompensationDecisions { get; }
+
+    DbSet<PayCompensationDraft> PayCompensationDrafts { get; }
 
     DbSet<AttendanceSettings> AttendanceSettings { get; }
 

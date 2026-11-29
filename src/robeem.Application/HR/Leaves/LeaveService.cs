@@ -37,6 +37,11 @@ public sealed class LeaveService : ILeaveService
             leaves = leaves.Where(l => l.EmployeeId == employeeId);
         }
 
+        if (filter.ManagerId is { } managerId)
+        {
+            leaves = leaves.Where(l => l.Employee!.ManagerId == managerId);
+        }
+
         if (filter.From is { } from)
         {
             var first = from.Date;
@@ -132,6 +137,12 @@ public sealed class LeaveService : ILeaveService
                 EndTime = l.EndTime,
                 Notes = l.Notes,
             };
+    }
+
+    public async Task<(IReadOnlyDictionary<string, string> Errors, EmployeeLeave Leave)> PrepareAsync(LeaveInput input, CancellationToken cancellationToken)
+    {
+        var leave = new EmployeeLeave();
+        return (await ApplyAsync(input, leave, null, cancellationToken), leave);
     }
 
     public async Task<SaveResult> CreateAsync(LeaveInput input, CancellationToken cancellationToken)
