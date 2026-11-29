@@ -30,6 +30,7 @@ builder.Services.Configure<AttendanceDataResetOptions>(builder.Configuration.Get
 builder.Services.Configure<TestEmployeeOptions>(builder.Configuration.GetSection(TestEmployeeOptions.SectionName));
 builder.Services.Configure<AttendanceLookbackOptions>(builder.Configuration.GetSection(AttendanceLookbackOptions.SectionName));
 builder.Services.Configure<AttendanceMissingDaysOptions>(builder.Configuration.GetSection(AttendanceMissingDaysOptions.SectionName));
+builder.Services.Configure<AttendanceRecalculationOptions>(builder.Configuration.GetSection(AttendanceRecalculationOptions.SectionName));
 
 // The scheduler decision is in CLAUDE.md §2.8: one in-process host runs these jobs.
 builder.Services.AddSingleton<IScheduledJob, NormalizationJob>();
@@ -37,6 +38,7 @@ builder.Services.AddSingleton<IScheduledJob, IntegrationSyncJob>();
 builder.Services.AddSingleton<IScheduledJob, ReconciliationJob>();
 builder.Services.AddSingleton<IScheduledJob, AttendanceLookbackJob>();
 builder.Services.AddSingleton<IScheduledJob, AttendanceMissingDaysJob>();
+builder.Services.AddSingleton<IScheduledJob, AttendanceRecalculationJob>();
 builder.Services.AddSingleton<IJobRunRecorder, JobRunRecorder>();
 builder.Services.AddSingleton<JobCoordinator>();
 builder.Services.AddSingleton<IJobCoordinator>(services => services.GetRequiredService<JobCoordinator>());

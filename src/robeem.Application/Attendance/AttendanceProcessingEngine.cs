@@ -102,12 +102,13 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
             .Select(i => (i.Shift, Calculation: ShiftAttendanceCalculator.Calculate(i.Shift, i.Punches, policy, excused, rules)))
             .ToList();
 
-        // Work outside the schedule is overtime: all the work of a public holiday, and work with no shift (a weekend of a Monday-to-Friday week, any day off).
-        // Hourly staff have no schedule to be outside of. Only a complete day is counted: with a punch missing the time worked is not known.
-        var isHoliday = excused.Any(p => p.IsWholeDay && p.Date == day && p.Kind == ExcusedKind.Holiday);
+        // Work outside the schedule is overtime: all the work of a day that is time off (a public holiday, or a leave of the whole day), and work with no
+        // shift (a weekend of a Monday-to-Friday week, any day off). Hourly staff have no schedule to be outside of. Only a complete day is counted:
+        // with a punch missing the time worked is not known.
+        var isTimeOff = wholeDay is not null;
         if (!isHourly)
         {
-            calculated = calculated.Select(c => c.Shift is null || isHoliday ? (c.Shift, Calculation: WorkOutsideScheduleIsOvertime(c.Calculation)) : c).ToList();
+            calculated = calculated.Select(c => c.Shift is null || isTimeOff ? (c.Shift, Calculation: WorkOutsideScheduleIsOvertime(c.Calculation)) : c).ToList();
         }
 
         // e. Exceptions, after the pairing: raised once, and closed when the problem is gone.

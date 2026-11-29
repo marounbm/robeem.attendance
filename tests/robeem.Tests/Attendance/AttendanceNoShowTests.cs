@@ -169,6 +169,29 @@ public sealed class AttendanceNoShowTests : AttendanceEngineTestBase
         Assert.True(day!.CanCorrect, day.CannotCorrectReason);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorkOnADayOfTimeOff_IsOvertime_NotUnderTime(bool holiday)
+    {
+        // Five hours worked against a shift of eight: under time on any other day, but on a holiday or a leave all of it is overtime.
+        AssignSchedule(StandardDay);
+        AddAbsence(holiday);
+        AddPunch(NormalizedEventType.CheckIn, Monday.At(9, 0));
+        AddPunch(NormalizedEventType.BreakOut, Monday.At(12, 0));
+        AddPunch(NormalizedEventType.BreakIn, Monday.At(13, 0));
+        AddPunch(NormalizedEventType.CheckOut, Monday.At(15, 0));
+        Clock.Local = Due.AddHours(1);
+
+        await ProcessAsync(Monday);
+
+        using var db = Database.CreateContext(TestDatabase.TenantA);
+        var record = Assert.Single(db.AttendanceRecords.Where(r => r.IsCurrent));
+        var summary = Assert.Single(db.AttendanceDaySummaries);
+        Assert.Equal((300, 0, 0, 0), (record.OvertimeMinutes, record.LateMinutes, record.EarlyDepartureMinutes, (int)summary.TotalUndertimeHours.TotalMinutes));
+        Assert.Equal(TimeSpan.FromMinutes(300), summary.TotalOvertimeHours);
+    }
+
     [Fact]
     public async Task AnOvernightShiftOfTheDayBefore_ClaimsItsMorningPunches_SoTheNextDayIsNeitherUnscheduledWorkNorAMissingDay()
     {
