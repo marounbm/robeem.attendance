@@ -54,14 +54,15 @@ else
     <div class="card mb-3">
         <div class="card-body d-flex flex-wrap gap-4">
             <div><div class="small text-muted">Worked</div><div class="fs-5">@DisplayFormats.Hours(day.TotalWorkingHours)</div></div>
-            <div><div class="small text-muted">Overtime</div><div class="fs-5">@DisplayFormats.Hours(day.TotalOvertimeHours)</div></div>
             <div><div class="small text-muted">Under time</div><div class="fs-5">@DisplayFormats.Hours(day.TotalUndertimeHours)</div></div>
+            <div><div class="small text-muted">Overtime</div><div class="fs-5">@DisplayFormats.Hours(day.TotalOvertimeHours)</div></div>
             <div><div class="small text-muted">Break</div><div class="fs-5">@DisplayFormats.Hours(day.TotalBreakHours)</div></div>
             <div><div class="small text-muted">Open exceptions</div><div class="fs-5">@day.ExceptionCount</div></div>
             <div><div class="small text-muted">Status</div><div class="fs-5"><span class="badge text-bg-@DisplayFormats.DayStatusBadge(day.Status, day.ExceptionCount, hasPendingApproval, day.TotalUndertimeHours > TimeSpan.Zero)" title="@DisplayFormats.DayStatusHint(day.Status, day.ExceptionCount, hasPendingApproval, day.TotalUndertimeHours > TimeSpan.Zero)">@DisplayFormats.DayStatus(day.Status, day.ExceptionCount, hasPendingApproval, day.TotalUndertimeHours > TimeSpan.Zero)</span></div></div>
         </div>
     </div>
 
+    var currentVersions = day.Versions.Count(v => v.IsCurrent);
     <h2 class="h5">Calculated shifts</h2>
     <p class="small text-muted">
         When a recalculation changes a result it is saved as a new version and the old one is kept, greyed out, so you can see what changed.
@@ -86,6 +87,7 @@ else
                             <th scope="col" class="text-end">Break time</th>
                             <th scope="col" class="text-end">Late</th>
                             <th scope="col" class="text-end">Early out</th>
+                            <th scope="col" class="text-end">Under time</th>
                             <th scope="col" class="text-end">Overtime</th>
                             <th scope="col">Status</th>
                         </tr>
@@ -122,13 +124,15 @@ else
                                 <td class="text-end">@DisplayFormats.Hours(v.BreakDuration)</td>
                                 <td class="text-end">@(v.LateMinutes == 0 ? "—" : DisplayFormats.Minutes(v.LateMinutes))</td>
                                 <td class="text-end">@(v.EarlyDepartureMinutes == 0 ? "—" : DisplayFormats.Minutes(v.EarlyDepartureMinutes))</td>
+                                @* Under time is kept for the whole day, not for each version: a day with one current shift shows it there, and the total is below. *@
+                                <td class="text-end">@(v.IsCurrent && currentVersions == 1 && day.TotalUndertimeHours > TimeSpan.Zero ? DisplayFormats.Hours(day.TotalUndertimeHours) : "—")</td>
                                 <td class="text-end">@(v.OvertimeMinutes == 0 ? "—" : DisplayFormats.Minutes(v.OvertimeMinutes))</td>
                                 <td><span class="badge text-bg-@DisplayFormats.Badge(v.Status)">@DisplayFormats.Words(v.Status)</span></td>
                             </tr>
                             @foreach (var review in v.Reviews)
                             {
                                 <tr class="@(v.IsCurrent ? null : "text-muted")">
-                                    <td colspan="11"class="small border-top-0 pt-0">
+                                    <td colspan="12" class="small border-top-0 pt-0">
                                         <span class="badge text-bg-@DisplayFormats.Badge(review.Outcome)">@DisplayFormats.Words(review.Outcome)</span>
                                         by @review.DecidedByName (@DisplayFormats.Words(review.DecidedByRole).ToLowerInvariant()) on @DisplayFormats.DateTime(review.DecidedAt)
                                         @if (review.OvertimeMinutes > 0)
@@ -144,6 +148,21 @@ else
                             }
                         }
                     </tbody>
+                    @if (currentVersions > 1)
+                    {
+                        <tfoot class="table-light">
+                            <tr>
+                                <th scope="row" colspan="5">Day total</th>
+                                <td class="text-end">@DisplayFormats.Hours(day.TotalWorkingHours)</td>
+                                <td class="text-end">@DisplayFormats.Hours(day.TotalBreakHours)</td>
+                                <td></td>
+                                <td></td>
+                                <td class="text-end">@DisplayFormats.Hours(day.TotalUndertimeHours)</td>
+                                <td class="text-end">@DisplayFormats.Hours(day.TotalOvertimeHours)</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    }
                 </table>
             </div>
         }
