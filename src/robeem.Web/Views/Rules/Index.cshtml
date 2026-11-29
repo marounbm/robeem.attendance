@@ -39,7 +39,7 @@ else if (!Model.IsStandard)
 }
 else
 {
-    <form method="post" asp-action="SaveSettings">
+    <form method="post" asp-action="SaveSettings" class="rules-numbered">
         <input type="hidden" name="scheduleId" value="@Model.ScheduleId" />
         <input type="hidden" name="version" value="@Model.Version" />
         <div asp-validation-summary="All" class="alert alert-danger" role="alert"></div>

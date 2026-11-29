@@ -48,6 +48,31 @@ main .card {
   cursor: help;
 }
 
+/* The rules of the settings page are numbered in the order they are shown, so that one can be named ("rule 12"). Sub-headings and notes are not rules. */
+.rules-numbered {
+  counter-reset: rule-no;
+}
+
+.rules-numbered .list-group-item:not(.bg-body-tertiary):not(.text-muted) {
+  counter-increment: rule-no;
+}
+
+.rules-numbered .list-group-item:not(.bg-body-tertiary):not(.text-muted)::before {
+  content: "Rule " counter(rule-no);
+  display: inline-block;
+  min-width: 4.2rem;
+  margin-right: 0.75rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  background-color: var(--bs-secondary-bg);
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  align-self: flex-start;
+}
+
 .validation-summary-valid {
   display: none;
 }
