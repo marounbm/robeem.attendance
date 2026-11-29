@@ -292,6 +292,29 @@ public sealed class LeavesWebTests
     }
 
     [Fact]
+    public async Task ApplyingForADay_SendsAWholeDayLeave_AndGoesBackToTheDay_WithTheReasonWhenRefused()
+    {
+        var requests = new FakeRequests();
+        var controller = new LeaveRequestsController(requests) { TempData = new TempDataDictionary(new DefaultHttpContext(), new NoTempData()) };
+        var list = new RecordListContext { Status = "OpenExceptions", PageSize = 20, Position = 3 };
+
+        var sent = Assert.IsType<RedirectToActionResult>(await controller.ApplyForDay(5, new DateTime(2026, 4, 1, 9, 0, 0), "Sick", CancellationToken.None, list));
+
+        var leave = requests.Applied.Single();
+        Assert.Equal((5, "Sick", new DateTime(2026, 4, 1), new DateTime(2026, 4, 1), false), (leave.EmployeeId, leave.LeaveType, leave.StartDate, leave.EndDate, leave.IsPartDay));
+        Assert.Equal(("Day", "Records", 5, "2026-04-01"), (sent.ActionName, sent.ControllerName, sent.RouteValues!["employeeId"], sent.RouteValues["date"]));
+        Assert.Equal("3", sent.RouteValues["position"]);
+        Assert.Contains("leave was added", (string)controller.TempData["StatusMessage"]!);
+
+        // No type chosen is an annual leave; a refusal says why and still returns to the day.
+        requests.Result = ApiSaveResult.Invalid(new Dictionary<string, string> { [nameof(LeaveInput.StartDate)] = "The employee already has a leave on those days." });
+        await controller.ApplyForDay(5, new DateTime(2026, 4, 1), null, CancellationToken.None);
+
+        Assert.Equal("Annual", requests.Applied[1].LeaveType);
+        Assert.Contains("already has a leave", (string)controller.TempData["ErrorMessage"]!);
+    }
+
+    [Fact]
     public async Task TheApplyAndApplicantClients_UseTheRoutesOfTheApi()
     {
         var created = new StubHttpHandler(HttpStatusCode.Created, """{"id":4}""");

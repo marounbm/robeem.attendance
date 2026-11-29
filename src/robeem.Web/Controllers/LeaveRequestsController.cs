@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using robeem.Contracts.HR.Leaves;
 using robeem.Web.Actors;
@@ -124,6 +125,33 @@ public sealed class LeaveRequestsController : Controller
         }
 
         return View(model);
+    }
+
+    /// <summary>
+    /// Applies for a leave of the whole day on the employee's behalf, in one step, from the page of a day nobody punched on. It is the same request as
+    /// <see cref="Apply(LeaveFormViewModel, CancellationToken)"/> makes, approved at once, so the day is settled again and its no-show is excused; the Api refuses
+    /// what is not valid (for instance a leave that overlaps another). The person returns to the day, still opened from the list it came from.
+    /// </summary>
+    [HttpPost]
+    public async Task<IActionResult> ApplyForDay(int employeeId, DateTime date, string? leaveType, CancellationToken cancellationToken, RecordListContext? list = null)
+    {
+        var input = new LeaveInput
+        {
+            EmployeeId = employeeId,
+            LeaveType = string.IsNullOrWhiteSpace(leaveType) ? "Annual" : leaveType,
+            StartDate = date.Date,
+            EndDate = date.Date,
+            Notes = $"Applied from the attendance of {date:yyyy-MM-dd}, a day with no punch.",
+        };
+        var result = await _requests.ApplyOnBehalfAsync(input, cancellationToken);
+        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
+            ? $"A {input.LeaveType.ToLowerInvariant()} leave was added for {date:yyyy-MM-dd}. The day was calculated again."
+            : string.Join(" ", result.Errors.Values);
+
+        var values = list is { Position: > 0 } ? list.ToDayValues(list.Position).ToDictionary(v => v.Key, v => (object?)v.Value) : new Dictionary<string, object?>();
+        values["employeeId"] = employeeId;
+        values["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return RedirectToAction("Day", "Records", values);
     }
 
     /// <summary>Approves or rejects a request. The Api checks the user may, and that a rejection says why; the page and size are the queue as it was.</summary>

@@ -55,8 +55,8 @@ else
         <div class="card-body d-flex flex-wrap gap-4">
             <div><div class="small text-muted">Worked</div><div class="fs-5">@DisplayFormats.Hours(day.TotalWorkingHours)</div></div>
             <div><div class="small text-muted">Overtime</div><div class="fs-5">@DisplayFormats.Hours(day.TotalOvertimeHours)</div></div>
-            <div><div class="small text-muted">Break</div><div class="fs-5">@DisplayFormats.Hours(day.TotalBreakHours)</div></div>
             <div><div class="small text-muted">Under time</div><div class="fs-5">@DisplayFormats.Hours(day.TotalUndertimeHours)</div></div>
+            <div><div class="small text-muted">Break</div><div class="fs-5">@DisplayFormats.Hours(day.TotalBreakHours)</div></div>
             <div><div class="small text-muted">Open exceptions</div><div class="fs-5">@day.ExceptionCount</div></div>
             <div><div class="small text-muted">Status</div><div class="fs-5"><span class="badge text-bg-@DisplayFormats.DayStatusBadge(day.Status, day.ExceptionCount, hasPendingApproval, day.TotalUndertimeHours > TimeSpan.Zero)" title="@DisplayFormats.DayStatusHint(day.Status, day.ExceptionCount, hasPendingApproval, day.TotalUndertimeHours > TimeSpan.Zero)">@DisplayFormats.DayStatus(day.Status, day.ExceptionCount, hasPendingApproval, day.TotalUndertimeHours > TimeSpan.Zero)</span></div></div>
         </div>
@@ -214,6 +214,27 @@ else
                             <div class="col-md-3">
                                 <button type="submit" class="btn btn-sm btn-outline-primary">Accept exception</button>
                             </div>
+                        </form>
+                    }
+
+                    @* A day nobody punched on is usually a day away: a manager or HR adds the leave for it in one click (the Api checks they may, and that it does not overlap another). *@
+                    @if (e.CanAccept && e.ExceptionType == "NoShow")
+                    {
+                        <form method="post" asp-controller="LeaveRequests" asp-action="ApplyForDay" class="d-flex flex-wrap gap-2 align-items-center mt-2">
+                            <input type="hidden" name="employeeId" value="@day.EmployeeId" />
+                            <input type="hidden" name="date" value="@dayDate" />
+                            @if (Model.List is not null)
+                            {
+                                <partial name="_ListContextFields" model="Model.List" />
+                            }
+                            <label class="form-label small mb-0" for="leave-type-@e.Id">Away on leave?</label>
+                            <select id="leave-type-@e.Id" name="leaveType" class="form-select form-select-sm w-auto" aria-label="Leave type">
+                                <option value="Annual" selected>Annual</option>
+                                <option value="Sick">Sick</option>
+                                <option value="Unpaid">Unpaid</option>
+                                <option value="Other">Other</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-outline-success">Apply leave for this day</button>
                         </form>
                     }
                 </li>
