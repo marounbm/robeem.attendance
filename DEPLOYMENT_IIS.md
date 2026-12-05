@@ -565,6 +565,8 @@ SELECT count(*) FROM "HR"."TimeSchedule";
 
 ## 8. Upgrades
 
+The full, repeatable procedure (release folders, database modes, verification and rollback) is in [`DEPLOYMENT_UPDATE.md`](DEPLOYMENT_UPDATE.md). In short:
+
 1. Back up the PoC database (section 4.3).
 2. Put an `app_offline.htm` file in each site folder, or stop the sites.
 3. Publish the new build (section 1) and copy it over the old folders. Keep any `appsettings.Production.json` you use, and do not copy `appsettings.Development.json`.
