@@ -43,7 +43,39 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
     public async Task<DayProcessingResult> ProcessEmployeeDayAsync(int employeeId, DateTime date, CancellationToken cancellationToken)
     {
         var day = DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified);
+        var (policy, rules, _, calculated, excused, excuseNote, detected, now) = await CalculateDayAsync(employeeId, day, [], cancellationToken);
 
+        var exceptions = await ReconcileExceptionsAsync(employeeId, day, detected, now, excuseNote, cancellationToken);
+
+        // f. Records, versioned. A shift with an exception that isn't closed is never auto-Approved.
+        var (current, result) = await WriteRecordsAsync(employeeId, day, calculated, policy, exceptions.ShiftsWithActive, rules.Version, cancellationToken);
+
+        // g. The day summary.
+        var timeOff = calculated.Where(c => c.Shift is not null).Sum(c => ExcusedTime.UnionMinutes(excused, c.Shift!.StartsAt, c.Shift.EndsAt));
+        var undertime = calculated.Sum(c => c.Calculation.ShortfallMinutes);
+        await WriteSummaryAsync(employeeId, day, current, exceptions.ActiveCount, timeOff, undertime, cancellationToken);
+
+        // All of the day's changes in one save: one transaction.
+        await _db.SaveChangesAsync(cancellationToken);
+
+        // The raised exceptions have ids now.
+        await _audit.FlushNewAsync(cancellationToken);
+        return result with { ExceptionsRaised = exceptions.Raised, ExceptionsResolved = exceptions.Resolved };
+    }
+
+    public async Task<IReadOnlyList<PreviewedException>> PreviewExceptionsAsync(int employeeId, DateTime date, IReadOnlyList<AttendanceCorrection> proposed, CancellationToken cancellationToken)
+    {
+        var day = DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified);
+        var calculation = await CalculateDayAsync(employeeId, day, proposed, cancellationToken);
+        return calculation.Detected.Select(d => new PreviewedException(d.Detected.Type, d.ShiftId, d.Detected.MissingEventType, d.Detected.NormalizedTransactionId, d.Detected.Description)).ToList();
+    }
+
+    /// <summary>
+    /// Calculates the day and detects its exceptions, and writes nothing. <paramref name="proposed"/> are corrections that are not applied (a
+    /// preview of a request): they are laid over the punches as an applied correction would be, in memory.
+    /// </summary>
+    internal async Task<DayCalculation> CalculateDayAsync(int employeeId, DateTime day, IReadOnlyList<AttendanceCorrection> proposed, CancellationToken cancellationToken)
+    {
         // a. The day's shifts, with the neighboring days' shifts, so that each shift claims its own
         // punches. An overnight shift claims the next morning's: its record is dated on its start.
         var resolutions = await _schedules.ResolveShiftsInRangeAsync(employeeId, day.AddDays(-1), day.AddDays(1), cancellationToken);
@@ -61,6 +93,7 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
 
         // An applied "ignore" leaves a punch out altogether (a duplicate, a tap by mistake): the punch row stays, it just does not count.
         punches = await WithoutIgnoredPunchesAsync(employeeId, punches, cancellationToken);
+        punches = WithProposed(punches, proposed);
 
         // c. The policy: the employee's schedule's, else the tenant default (CLAUDE.md §3).
         var policy = await _policies.ResolveAsync(employeeId, cancellationToken);
@@ -120,22 +153,7 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
             detected.AddRange(found.Select(d => (ShiftId: calculated[i].Shift?.TimeScheduleShiftId, Detected: WithSuggestions(d, found, inputs[i].Shift, inputs[i].Punches, day, policy, now, excused, rules))));
         }
 
-        var exceptions = await ReconcileExceptionsAsync(employeeId, day, detected, now, excuseNote, cancellationToken);
-
-        // f. Records, versioned. A shift with an exception that isn't closed is never auto-Approved.
-        var (current, result) = await WriteRecordsAsync(employeeId, day, calculated, policy, exceptions.ShiftsWithActive, rules.Version, cancellationToken);
-
-        // g. The day summary.
-        var timeOff = calculated.Where(c => c.Shift is not null).Sum(c => ExcusedTime.UnionMinutes(excused, c.Shift!.StartsAt, c.Shift.EndsAt));
-        var undertime = calculated.Sum(c => c.Calculation.ShortfallMinutes);
-        await WriteSummaryAsync(employeeId, day, current, exceptions.ActiveCount, timeOff, undertime, cancellationToken);
-
-        // All of the day's changes in one save: one transaction.
-        await _db.SaveChangesAsync(cancellationToken);
-
-        // The raised exceptions have ids now.
-        await _audit.FlushNewAsync(cancellationToken);
-        return result with { ExceptionsRaised = exceptions.Raised, ExceptionsResolved = exceptions.Resolved };
+        return new DayCalculation(policy, rules, inputs, calculated, excused, excuseNote, detected, now);
     }
 
     /// <summary>
@@ -145,6 +163,33 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         calculation.IsComplete && calculation.WorkingHours > TimeSpan.Zero
             ? calculation with { OvertimeMinutes = (int)calculation.WorkingHours.TotalMinutes, LateMinutes = 0, EarlyDepartureMinutes = 0, ShortfallMinutes = 0 }
             : calculation;
+
+    /// <summary>The punches as they would be if the proposed corrections were applied, in memory: added punches, retyped ones, ignored ones, and taken-back additions.</summary>
+    private static List<AttendancePunch> WithProposed(List<AttendancePunch> punches, IReadOnlyList<AttendanceCorrection> proposed)
+    {
+        if (proposed.Count == 0)
+        {
+            return punches;
+        }
+
+        var ignored = proposed.Where(c => c.Kind == AttendanceCorrectionKind.IgnorePunch && c.NormalizedTransactionId != null).Select(c => c.NormalizedTransactionId!.Value).ToHashSet();
+        var retyped = proposed.Where(c => c.Kind == AttendanceCorrectionKind.ChangePunchType && c.NormalizedTransactionId != null).ToDictionary(c => c.NormalizedTransactionId!.Value, c => c.CorrectedEventType);
+        var cancelled = proposed.Where(c => c.Kind == AttendanceCorrectionKind.CancelSuppliedPunch && c.CancelsCorrectionId != null).Select(c => c.CancelsCorrectionId!.Value).ToHashSet();
+
+        var result = punches
+            .Where(p => !(p.NormalizedTransactionId is { } id && ignored.Contains(id)) && !(p.NormalizedTransactionId is null && p.CorrectionId is { } correctionId && cancelled.Contains(correctionId)))
+            .Select(p => p.NormalizedTransactionId is { } id && retyped.TryGetValue(id, out var type) ? p with { Type = type, Source = AttendancePunchSource.Corrected } : p)
+            .ToList();
+        result.AddRange(proposed
+            .Where(c => c.Kind == AttendanceCorrectionKind.SupplyPunch)
+            .Select(c => new AttendancePunch(
+                null,
+                c.CorrectedEventType,
+                new VendorTimestamp(c.ProposedValue, null).ToUtc(c.TimeZoneId) ?? new DateTimeOffset(c.ProposedValue, TimeSpan.Zero),
+                c.ProposedValue,
+                AttendancePunchSource.Corrected)));
+        return result;
+    }
 
     private static List<ShiftWindow> BuildWindows(IReadOnlyList<ShiftResolution> resolutions)
     {
@@ -693,6 +738,16 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
     }
 
     /// <summary>The punches a shift claims: local time in <c>[From, To)</c>.</summary>
+    internal sealed record DayCalculation(
+        AttendancePolicy Policy,
+        RuleSetSnapshot Rules,
+        List<(ResolvedShift? Shift, List<AttendancePunch> Punches)> Inputs,
+        List<(ResolvedShift? Shift, ShiftCalculation Calculation)> Calculated,
+        IReadOnlyList<ExcusedPeriod> Excused,
+        string? ExcuseNote,
+        List<(int? ShiftId, DetectedException Detected)> Detected,
+        DateTime Now);
+
     private sealed record ExceptionOutcome(HashSet<int?> ShiftsWithActive, int ActiveCount, int Raised, int Resolved);
 
     private sealed record ShiftWindow(DateTime Date, ResolvedShift Shift, DateTime From, DateTime To)

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using robeem.Application.Common;
 using robeem.Application.Persistence;
@@ -51,8 +52,16 @@ public sealed class AttendanceDayCorrectionService : IAttendanceDayCorrectionSer
         _clock = clock;
     }
 
-    public async Task<DayCorrectionView?> GetDayAsync(int employeeId, DateTime date, ExceptionViewer viewer, CancellationToken cancellationToken) =>
-        (await LoadAsync(employeeId, date.Date, viewer, cancellationToken))?.View;
+    public async Task<DayCorrectionView?> GetDayAsync(int employeeId, DateTime date, ExceptionViewer viewer, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(employeeId, date.Date, viewer, cancellationToken) is not { } data)
+        {
+            return null;
+        }
+
+        data.View.Draft = await ReadDraftAsync(data, employeeId, date.Date, viewer, cancellationToken);
+        return data.View;
+    }
 
     public async Task<SaveResult> ProposeAsync(int employeeId, DayCorrectionRequest request, ExceptionViewer requestedBy, CancellationToken cancellationToken)
     {
@@ -101,25 +110,18 @@ public sealed class AttendanceDayCorrectionService : IAttendanceDayCorrectionSer
         }
         else if (errors.Count == 0)
         {
-            await BuildRowsAsync(request, data, day, employeeId, $"employee:{requestedBy.EmployeeId}", rows, errors, cancellationToken);
-            if (errors.Count == 0)
-            {
-                var after = PunchesAfter(data, rows);
-                if (MissingAfter(after, data) is { Count: > 0 } missing)
-                {
-                    errors[EditsKey] = $"The day would still be incomplete: it needs {string.Join(", ", missing)}. Change, add or keep punches so that every one is there.";
-                }
-                else if (OutOfOrder(after) is { } order)
-                {
-                    errors[EditsKey] = order;
-                }
-            }
+            await ValidateEditsAsync(request, data, day, employeeId, $"employee:{requestedBy.EmployeeId}", rows, errors, cancellationToken);
         }
 
         if (errors.Count > 0)
         {
             return SaveResult.Invalid(errors);
         }
+
+        // Sending the correction finishes the sender's draft of the day.
+        _db.AttendanceCorrectionDrafts.RemoveRange(await _db.AttendanceCorrectionDrafts
+            .Where(d => d.EmployeeId == employeeId && d.AttendanceDate == day && d.SavedById == requestedBy.EmployeeId)
+            .ToListAsync(cancellationToken));
 
         var policy = await _policies.ResolveAsync(employeeId, cancellationToken);
         var now = _clock.GetLocalNow().DateTime;
@@ -168,6 +170,70 @@ public sealed class AttendanceDayCorrectionService : IAttendanceDayCorrectionSer
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.FlushNewAsync(cancellationToken);
         return SaveResult.Success(rows[0].Id);
+    }
+
+    public async Task<SaveResult> SaveDraftAsync(int employeeId, DayCorrectionRequest request, ExceptionViewer savedBy, CancellationToken cancellationToken)
+    {
+        var employee = await _db.Profiles.AsNoTracking().SingleOrDefaultAsync(p => p.Id == employeeId, cancellationToken);
+        if (employee is null && employeeId == savedBy.EmployeeId)
+        {
+            return SaveResult.Missing();
+        }
+
+        if (employee is null || !AttendanceExceptionRules.MayCorrectDayOf(employeeId, employee.ManagerId, savedBy))
+        {
+            return SaveResult.Invalid(CorrectionErrorKeys.RequestedBy, "A day can only be corrected by the employee it belongs to, by their manager, or by HR.");
+        }
+
+        var day = request.Date.Date;
+        var justification = (request.Justification ?? string.Empty).Trim();
+        var errors = new Dictionary<string, string>();
+        if (justification.Length > AttendanceCorrectionDraft.JustificationMaxLength)
+        {
+            errors[nameof(DayCorrectionRequest.Justification)] = $"The justification can be at most {AttendanceCorrectionDraft.JustificationMaxLength} characters.";
+        }
+
+        var known = new[] { DayCorrectionRequest.Change, DayCorrectionRequest.Ignore, DayCorrectionRequest.Add };
+        var json = JsonSerializer.Serialize(request.Edits);
+        if (request.Edits.Any(e => !known.Contains(e.Action)))
+        {
+            errors[EditsKey] = "An edit of the draft is not a change, an ignore or an addition of a punch.";
+        }
+        else if (json.Length > AttendanceCorrectionDraft.EditsMaxLength)
+        {
+            errors[EditsKey] = "The draft has too many changes to be kept. Send it, or make fewer changes.";
+        }
+
+        if (errors.Count > 0)
+        {
+            return SaveResult.Invalid(errors);
+        }
+
+        var existing = await _db.AttendanceCorrectionDrafts
+            .SingleOrDefaultAsync(d => d.EmployeeId == employeeId && d.AttendanceDate == day && d.SavedById == savedBy.EmployeeId, cancellationToken);
+        if (request.Edits.Count == 0 && justification.Length == 0)
+        {
+            // Nothing to keep: saving an empty form throws the draft away.
+            if (existing is not null)
+            {
+                _db.AttendanceCorrectionDrafts.Remove(existing);
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
+            return SaveResult.Success(0);
+        }
+
+        if (existing is null)
+        {
+            existing = new AttendanceCorrectionDraft { EmployeeId = employeeId, AttendanceDate = day, SavedById = savedBy.EmployeeId };
+            _db.AttendanceCorrectionDrafts.Add(existing);
+        }
+
+        existing.Justification = justification.Length == 0 ? null : justification;
+        existing.EditsJson = json;
+        existing.SavedAt = _clock.GetLocalNow().DateTime;
+        await _db.SaveChangesAsync(cancellationToken);
+        return SaveResult.Success(existing.Id);
     }
 
     private static string? ParseEventType(string? name, out NormalizedEventType type)
@@ -287,6 +353,130 @@ public sealed class AttendanceDayCorrectionService : IAttendanceDayCorrectionSer
 
     private static string Describe(ResolvedShift shift) =>
         $"{shift.StartsAt:HH:mm}–{shift.EndsAt:HH:mm}" + (shift.BreakTime ? $", break {shift.BreakStartTime}–{shift.BreakEndTime}" : string.Empty);
+
+    /// <summary>The viewer's draft of the day, with whether it could be sent now: held to what sending is held to, except for the reason, which a draft may not have yet.</summary>
+    private async Task<DayCorrectionDraft?> ReadDraftAsync(DayData data, int employeeId, DateTime day, ExceptionViewer viewer, CancellationToken cancellationToken)
+    {
+        var draft = await _db.AttendanceCorrectionDrafts
+            .AsNoTracking()
+            .SingleOrDefaultAsync(d => d.EmployeeId == employeeId && d.AttendanceDate == day && d.SavedById == viewer.EmployeeId, cancellationToken);
+        if (draft is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<DayCorrectionEdit> edits;
+        try
+        {
+            edits = JsonSerializer.Deserialize<List<DayCorrectionEdit>>(draft.EditsJson) ?? [];
+        }
+        catch (JsonException)
+        {
+            edits = [];
+        }
+
+        string? reason = null;
+        if (!data.View.CanCorrect)
+        {
+            reason = data.View.CannotCorrectReason ?? "This day can't be corrected now.";
+        }
+        else if (edits.Count == 0)
+        {
+            reason = "The draft has no change in it.";
+        }
+        else
+        {
+            var errors = new Dictionary<string, string>();
+            await ValidateEditsAsync(
+                new DayCorrectionRequest { EmployeeId = employeeId, Date = day, Edits = edits },
+                data,
+                day,
+                employeeId,
+                $"employee:{viewer.EmployeeId}",
+                [],
+                errors,
+                cancellationToken);
+            reason = errors.Count == 0 ? null : string.Join(" ", errors.Values);
+        }
+
+        return new DayCorrectionDraft
+        {
+            Justification = draft.Justification ?? string.Empty,
+            Edits = edits,
+            SavedAt = draft.SavedAt,
+            CanSend = reason is null,
+            CannotSendReason = reason,
+        };
+    }
+
+    /// <summary>
+    /// Checks the edits as sending holds them: each one real, the day complete and in order afterwards, and no new exception raised. Rows are
+    /// filled with the corrections the edits make; the first problem found is added to <paramref name="errors"/>.
+    /// </summary>
+    private async Task ValidateEditsAsync(
+        DayCorrectionRequest request,
+        DayData data,
+        DateTime day,
+        int employeeId,
+        string actor,
+        List<AttendanceCorrection> rows,
+        Dictionary<string, string> errors,
+        CancellationToken cancellationToken)
+    {
+        await BuildRowsAsync(request, data, day, employeeId, actor, rows, errors, cancellationToken);
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        var after = PunchesAfter(data, rows);
+        if (MissingAfter(after, data) is { Count: > 0 } missing)
+        {
+            errors[EditsKey] = $"The day would still be incomplete: it needs {string.Join(", ", missing)}. Change, add or keep punches so that every one is there.";
+        }
+        else if (OutOfOrder(after) is { } order)
+        {
+            errors[EditsKey] = order;
+        }
+        else if (await NewExceptionsAfterAsync(employeeId, day, rows, cancellationToken) is { } created)
+        {
+            errors[EditsKey] = created;
+        }
+    }
+
+    /// <summary>
+    /// Says which exceptions the day would raise that it does not have now (or had accepted) if the correction were applied, without
+    /// changing anything; null when there is none. A correction that makes the day worse in another way is not sent, but may be kept as a draft.
+    /// </summary>
+    private async Task<string?> NewExceptionsAfterAsync(int employeeId, DateTime day, List<AttendanceCorrection> rows, CancellationToken cancellationToken)
+    {
+        var found = await _engine.PreviewExceptionsAsync(employeeId, day, rows, cancellationToken);
+        if (found.Count == 0)
+        {
+            return null;
+        }
+
+        // What the day has now (not closed), and what was accepted: neither is new, as the engine's own reconciliation reads them.
+        var stored = await _db.AttendanceExceptions
+            .AsNoTracking()
+            .Where(e => e.EmployeeId == employeeId
+                && e.AttendanceDate == day
+                && (e.Status != AttendanceExceptionStatus.Closed || e.ResolutionMethod == AttendanceExceptionResolutionMethod.Accepted))
+            .ToListAsync(cancellationToken);
+        var created = found
+            .Where(f => !stored.Any(e => e.TimeScheduleShiftId == f.ShiftId
+                && e.ExceptionType == f.Type
+                && e.RelatedNormalizedTransactionId == f.RelatedNormalizedTransactionId
+                && (e.Status == AttendanceExceptionStatus.Closed || e.MissingEventType == f.MissingEventType)))
+            .ToList();
+        if (created.Count == 0)
+        {
+            return null;
+        }
+
+        return $"This correction would raise {(created.Count == 1 ? "a new exception" : $"{created.Count} new exceptions")} on the day ({string.Join("; ", created.Select(c => c.Description.TrimEnd('.')))}), "
+            + "so it can't be sent. Change it so that it does not, or save it as a draft.";
+    }
 
     private async Task BuildRowsAsync(
         DayCorrectionRequest request,

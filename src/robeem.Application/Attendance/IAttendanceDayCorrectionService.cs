@@ -28,4 +28,11 @@ public interface IAttendanceDayCorrectionService
     /// that completes the workflow the correction is applied, the exceptions are closed and the day calculated again in the same transaction.
     /// </summary>
     Task<SaveResult> ProposeAsync(int employeeId, DayCorrectionRequest request, ExceptionViewer requestedBy, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Keeps the edits as the viewer's draft of the day, to come back to: nothing is proposed, no approver sees it and no exception changes. A
+    /// draft is not held to what sending is held to (a draft may be unfinished, or raise a new exception), so it only has to be shaped like
+    /// edits. Saving again replaces it; saving no edits deletes it.
+    /// </summary>
+    Task<SaveResult> SaveDraftAsync(int employeeId, DayCorrectionRequest request, ExceptionViewer savedBy, CancellationToken cancellationToken);
 }

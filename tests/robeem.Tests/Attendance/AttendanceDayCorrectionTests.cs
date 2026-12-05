@@ -359,6 +359,7 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     [Fact]
     public async Task ChangingATypeAlongsideAnIgnore_IsOneRequest_AndTheChangedPunchCountsAsItsNewType()
     {
+        AllowShortDays();
         AddPunches("I@08:00,O@12:00,O@12:30,O@17:00");
         await ProcessAsync(Monday);
         var punches = (await GetDayAsync())!.Punches;
@@ -379,6 +380,7 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     [Fact]
     public async Task ARejectedRequest_ReopensTheExceptions_AndAllowsANewOne()
     {
+        AllowShortDays();
         AddPunches("I@08:00,O@13:00,O@13:05");
         await ProcessAsync(Monday);
         var stray = (await GetDayAsync())!.Punches.Single(p => p.At == Monday.At(13, 5)).TransactionId!.Value;
@@ -420,6 +422,7 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     [InlineData("  ")]
     public async Task AReasonIsOptional(string reason)
     {
+        AllowShortDays();
         AddPunches("I@08:00,O@13:00,O@13:05");
         await ProcessAsync(Monday);
         var stray = (await GetDayAsync())!.Punches.Single(p => p.At == Monday.At(13, 5)).TransactionId!.Value;
@@ -564,6 +567,7 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     [Fact]
     public async Task ThePunchesMustFollowTheOrder_CheckIn_BreakOut_BreakIn_CheckOut()
     {
+        AllowShortDays();
         GiveTheShiftABreak();
         AddPunches("I@08:00,O@13:00,O@13:05");
         await ProcessAsync(Monday);
@@ -621,6 +625,7 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     [Fact]
     public async Task AShiftWithABreak_NeedsTheBreakPunchesToo_UnlessThePolicyAllowsWorkingThroughIt()
     {
+        AllowShortDays();
         GiveTheShiftABreak();
         AddPunches("I@08:00,O@13:00,O@13:05");
         await ProcessAsync(Monday);
@@ -693,6 +698,7 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     [Fact]
     public async Task WhileARequestWaits_TheDayCanNotBeCorrectedAgain()
     {
+        AllowShortDays();
         AddPunches("I@08:00,O@13:00,O@13:05");
         await ProcessAsync(Monday);
         var stray = (await GetDayAsync())!.Punches.Single(p => p.At == Monday.At(13, 5)).TransactionId!.Value;
@@ -739,6 +745,77 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
         var duplicate = day.Punches.Single(p => p.State == "Duplicate");
         Assert.False(duplicate.Editable);
         Assert.Equal(4, day.Punches.Count);
+    }
+
+    [Fact]
+    public async Task ACorrectionThatRaisesANewException_IsNotSent_ButCanBeKeptAsADraft_WhichSaysWhyItCanNotBeSent()
+    {
+        // The stray tap goes, and the day is then 08:00-13:00 of an 08:00-17:00 shift: it would be left early and worked short.
+        AddPunches("I@08:00,O@13:00,O@13:05");
+        await ProcessAsync(Monday);
+        var stray = (await GetDayAsync())!.Punches.Single(p => p.At == Monday.At(13, 5)).TransactionId!.Value;
+        var request = Request("Because", new DayCorrectionEdit { Action = DayCorrectionRequest.Ignore, TransactionId = stray });
+
+        var sent = await ProposeAsync(request);
+
+        Assert.False(sent.Succeeded);
+        Assert.Contains("new exception", sent.Errors["Edits"]);
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Empty(db.AttendanceCorrections);
+            Assert.All(db.AttendanceExceptions, e => Assert.Equal(AttendanceExceptionStatus.Open, e.Status));
+        }
+
+        Assert.True((await SaveDraftAsync(request)).Succeeded);
+        var draft = (await GetDayAsync())!.Draft!;
+        Assert.Equal("Because", draft.Justification);
+        Assert.Equal(stray, Assert.Single(draft.Edits).TransactionId);
+        Assert.False(draft.CanSend);
+        Assert.Contains("new exception", draft.CannotSendReason);
+    }
+
+    [Fact]
+    public async Task ADraft_IsReplacedWhenSavedAgain_ThrownAwayWhenEmpty_PrivateToItsAuthor_AndFinishedWhenTheCorrectionIsSent()
+    {
+        AllowShortDays();
+        AddPunches("I@08:00,O@13:00,O@13:05");
+        await ProcessAsync(Monday);
+        var stray = (await GetDayAsync())!.Punches.Single(p => p.At == Monday.At(13, 5)).TransactionId!.Value;
+        var ignoreStray = new DayCorrectionEdit { Action = DayCorrectionRequest.Ignore, TransactionId = stray };
+
+        await SaveDraftAsync(Request("First thought"));
+        await SaveDraftAsync(Request("Second thought", ignoreStray));
+
+        var draft = (await GetDayAsync())!.Draft!;
+        Assert.Equal(("Second thought", 1, true), (draft.Justification, draft.Edits.Count, draft.CanSend));
+        Assert.Null((await GetDayForAsync(Viewer(_managerId, manager: true))).Draft);
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Single(db.AttendanceCorrectionDrafts);
+            Assert.Empty(db.AttendanceCorrections);
+        }
+
+        Assert.True((await ProposeAsync(Request("Second thought", ignoreStray))).Succeeded);
+        Assert.Null((await GetDayAsync())!.Draft);
+
+        using var after = Database.CreateContext(TestDatabase.TenantA);
+        Assert.Empty(after.AttendanceCorrectionDrafts);
+    }
+
+    [Fact]
+    public async Task AnEmptyDraft_IsNothingToKeep_AndADraftOfSomeoneElsesDayIsRefusedForAStranger()
+    {
+        await SaveDraftAsync(Request("Only a reason"));
+        Assert.NotNull((await GetDayAsync())!.Draft);
+
+        await SaveDraftAsync(Request(string.Empty));
+        Assert.Null((await GetDayAsync())!.Draft);
+
+        var stranger = AddPerson("S-1", "Sam", "Stranger");
+        using var db = Database.CreateContext(TestDatabase.TenantA);
+        var refused = await Service(db).SaveDraftAsync(EmployeeId, Request("Mine now"), Viewer(stranger, employee: true), CancellationToken.None);
+        Assert.False(refused.Succeeded);
+        Assert.Empty(db.AttendanceCorrectionDrafts);
     }
 
     private static string Words(string type) => type switch
@@ -832,6 +909,12 @@ public sealed class AttendanceDayCorrectionTests : AttendanceEngineTestBase
     {
         using var db = Database.CreateContext(TestDatabase.TenantA);
         return await Service(db).ProposeAsync(EmployeeId, request, Viewer(EmployeeId, employee: true), CancellationToken.None);
+    }
+
+    private async Task<robeem.Application.Common.SaveResult> SaveDraftAsync(DayCorrectionRequest request)
+    {
+        using var db = Database.CreateContext(TestDatabase.TenantA);
+        return await Service(db).SaveDraftAsync(EmployeeId, request, Viewer(EmployeeId, employee: true), CancellationToken.None);
     }
 
     /// <summary>Sends a correction of Ada's day as another user, on their behalf (or of the employee named).</summary>

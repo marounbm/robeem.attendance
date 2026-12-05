@@ -34,19 +34,28 @@ internal static class CompensationCalculator
 
     /// <summary>
     /// The under time line of a day with no punch at all: the shift was scheduled and nobody came. It is decided like any under time, with a
-    /// leave over the whole shift.
+    /// leave over the whole shift, or ignored. An ignore decision made on these minutes is the line's decision (a leave decision is a line of its own).
     /// </summary>
-    public static CompensationLine AbsentLine(DateTime date, string scheduled, int minutes) => new()
+    public static CompensationLine AbsentLine(DateTime date, string scheduled, int minutes, IReadOnlyList<PayCompensationDecision>? decisions = null, IReadOnlyDictionary<int, string>? deciders = null)
     {
-        Date = date.Date,
-        LineKind = CompensationLine.Undertime,
-        Scheduled = scheduled,
-        Minutes = minutes,
-        NeedsDecision = true,
-        IsAbsent = true,
-        AllowedDecisions = [nameof(CompensationDecisionKind.PaidLeave), SickLeaveChoice, nameof(CompensationDecisionKind.UnpaidLeave)],
-        LeavePlaceableMinutes = minutes,
-    };
+        var decided = decisions is null ? null : Latest(decisions, date.Date, CompensationLineKind.Undertime);
+        var valid = decided is { Decision: CompensationDecisionKind.Ignore } && decided.Minutes == minutes;
+        return new CompensationLine
+        {
+            Date = date.Date,
+            LineKind = CompensationLine.Undertime,
+            Scheduled = scheduled,
+            Minutes = minutes,
+            Decision = valid ? decided!.Decision.ToString() : null,
+            DecidedMinutes = valid ? decided!.Minutes : 0,
+            DecidedByName = valid ? deciders?.GetValueOrDefault(decided!.DecidedById) : null,
+            DecidedAt = valid ? decided!.DecidedAt : null,
+            NeedsDecision = !valid,
+            IsAbsent = true,
+            AllowedDecisions = [nameof(CompensationDecisionKind.Ignore), nameof(CompensationDecisionKind.PaidLeave), SickLeaveChoice, nameof(CompensationDecisionKind.UnpaidLeave)],
+            LeavePlaceableMinutes = minutes,
+        };
+    }
 
     /// <summary>
     /// The time missed at the start and at the end of the day's shifts: from the shift start to the check-in, and from the check-out to the

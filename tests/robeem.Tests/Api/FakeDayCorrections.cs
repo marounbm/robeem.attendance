@@ -22,4 +22,7 @@ internal sealed class FakeDayCorrections : IAttendanceDayCorrectionService
         Proposals.Add((employeeId, request, requestedBy));
         return Task.FromResult(SaveResult.Success(1));
     }
+
+    public Task<SaveResult> SaveDraftAsync(int employeeId, DayCorrectionRequest request, ExceptionViewer savedBy, CancellationToken cancellationToken) =>
+        Task.FromResult(SaveResult.Success(1));
 }

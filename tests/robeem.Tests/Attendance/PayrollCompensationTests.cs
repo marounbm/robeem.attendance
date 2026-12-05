@@ -663,7 +663,7 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         // The scheduled day (08:00-17:00 less the hour's break) is under time, with leave to choose from and nothing else.
         var line = Assert.Single(report.Lines);
         Assert.Equal((CompensationLine.Undertime, true, 480, "08:00–17:00", true), (line.LineKind, line.IsAbsent, line.Minutes, line.Scheduled, line.NeedsDecision));
-        Assert.Equal(["PaidLeave", "SickLeave", "UnpaidLeave"], line.AllowedDecisions);
+        Assert.Equal(["Ignore", "PaidLeave", "SickLeave", "UnpaidLeave"], line.AllowedDecisions);
         Assert.Empty(report.NotReadyDays);
         Assert.Contains("no punch", report.CannotCloseReason);
         Assert.Equal((480, 480, -480), (report.Summary.UndertimeMinutes, report.Summary.UndertimeRemainingMinutes, report.Summary.BalanceMinutes));
@@ -680,6 +680,23 @@ public sealed class PayrollCompensationTests : AttendanceEngineTestBase
         Assert.Equal((true, "PaidLeave", 480), (covered.IsCoveredByLeave, covered.Decision, covered.Minutes));
         Assert.Empty(settled.NotReadyDays);
         Assert.Equal((480, 0, 0), (settled.Summary.UndertimePaidLeaveMinutes, settled.Summary.UndertimeRemainingMinutes, settled.Summary.BalanceMinutes));
+    }
+
+    [Fact]
+    public async Task ADayWithNoPunch_CanBeIgnored_AndTheIgnoreIsKeptAndNoLongerBlocksTheClose()
+    {
+        Clock.Local = Monday.At(23, 0);
+        await ProcessAsync(Monday);
+        Clock.Local = new DateTime(2026, 11, 5, 10, 0, 0);
+
+        var decided = await DecideAsync(Line(Monday, CompensationLine.Undertime, "Ignore"));
+
+        Assert.True(decided.Succeeded, string.Join("; ", decided.Errors.Values));
+        var line = Assert.Single((await ReportAsync())!.Lines);
+        Assert.Equal((true, "Ignore", false, 480), (line.IsAbsent, line.Decision, line.NeedsDecision, line.DecidedMinutes));
+        Assert.DoesNotContain("no punch", (await ReportAsync())!.CannotCloseReason ?? string.Empty);
+        using var db = Database.CreateContext(TestDatabase.TenantA);
+        Assert.Empty(db.EmployeeLeaves);
     }
 
     [Fact]

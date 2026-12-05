@@ -32,16 +32,17 @@ public sealed class RecordsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? status, DateTime? from, DateTime? to, bool onlyWithExceptions, int? employeeId, int page, int pageSize, string? sort, string? dir, CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(string? status, DateTime? from, DateTime? to, bool onlyWithExceptions, int? employeeId, int page, int pageSize, string? sort, string? dir, string? punches, CancellationToken cancellationToken)
     {
         var chosen = RecordsIndexViewModel.Statuses.Contains(status ?? string.Empty) ? status! : "Any";
+        var punchChoice = RecordsIndexViewModel.NormalizePunches(punches);
         var size = RecordsIndexViewModel.PageSizes.Contains(pageSize) ? pageSize : RecordsIndexViewModel.DefaultPageSize;
 
         // Oldest first unless a known column and direction are asked for.
         var field = Enum.TryParse<RecordSortField>(sort, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : RecordSortField.Date;
         var descending = string.Equals(dir, "desc", StringComparison.OrdinalIgnoreCase);
 
-        var result = await ListPageAsync(chosen, from, to, employeeId, onlyWithExceptions, Math.Max(page, 1), size, field, descending, cancellationToken);
+        var result = await ListPageAsync(chosen, from, to, employeeId, onlyWithExceptions, punchChoice, Math.Max(page, 1), size, field, descending, cancellationToken);
         var canCheckMissing = _actor.IsInRole(NavigationMenu.Hr);
         var (checkFrom, checkTo) = canCheckMissing ? await DefaultPeriodAsync(cancellationToken) : (null, null);
         return View(new RecordsIndexViewModel
@@ -58,6 +59,7 @@ public sealed class RecordsController : Controller
             From = from,
             To = to,
             OnlyWithExceptions = onlyWithExceptions,
+            Punches = punchChoice,
             Sort = field,
             Descending = descending,
             CanCheckMissing = canCheckMissing,
@@ -163,7 +165,7 @@ public sealed class RecordsController : Controller
         if (chosen is { } employee)
         {
             // The range is short enough for every day to fit on one page of the largest size.
-            days = (await _records.ListAsync(start, end, employee, null, false, 1, 200, RecordSortField.Date, false, null, null, null, cancellationToken)).Items;
+            days = (await _records.ListAsync(start, end, employee, null, false, 1, 200, RecordSortField.Date, false, null, null, null, null, null, cancellationToken)).Items;
             exceptions = (await _exceptions.ListAsync("All", start, end, employee, 200, cancellationToken)).OrderBy(e => e.AttendanceDate).ThenBy(e => e.Id).ToList();
         }
 
@@ -291,7 +293,7 @@ public sealed class RecordsController : Controller
     /// Asks the Api for one page of the Attendance list. The Status filter has choices the Api has no status for, which are translated here, so that
     /// the list and the day's page read the same days.
     /// </summary>
-    private Task<PagedResult<RecordDayListItem>> ListPageAsync(string chosen, DateTime? from, DateTime? to, int? employeeId, bool onlyWithExceptions, int page, int size, RecordSortField field, bool descending, CancellationToken cancellationToken)
+    private Task<PagedResult<RecordDayListItem>> ListPageAsync(string chosen, DateTime? from, DateTime? to, int? employeeId, bool onlyWithExceptions, string punches, int page, int size, RecordSortField field, bool descending, CancellationToken cancellationToken)
     {
         // "Open exceptions" is how the list names a day that waits for its exceptions; to the Api it is the days with an exception that is not closed.
         var openExceptions = chosen == RecordsIndexViewModel.OpenExceptions;
@@ -307,7 +309,10 @@ public sealed class RecordsController : Controller
 
         // "Overtime" is not a status either: it is the days with overtime (work over the schedule, or any work on a day off or a holiday), whatever their status.
         bool? overtime = chosen == RecordsIndexViewModel.Overtime ? true : null;
-        return _records.ListAsync(from, to, employeeId, apiStatus, onlyWithExceptions || openExceptions, page, size, field, descending, underTime, inferred, overtime, cancellationToken);
+
+        // The Punches filter is a number of punches that count: none, or more than 0 to 4.
+        var (minPunches, maxPunches) = RecordsIndexViewModel.PunchLimits(punches);
+        return _records.ListAsync(from, to, employeeId, apiStatus, onlyWithExceptions || openExceptions, page, size, field, descending, underTime, inferred, overtime, minPunches, maxPunches, cancellationToken);
     }
 
     /// <summary>
@@ -328,7 +333,7 @@ public sealed class RecordsController : Controller
             var page = ((position - 1) / size) + 1;
             if (!pages.TryGetValue(page, out var result))
             {
-                result = await ListPageAsync(chosen, list.From, list.To, list.FilterEmployeeId, list.OnlyWithExceptions, page, size, field, descending, cancellationToken);
+                result = await ListPageAsync(chosen, list.From, list.To, list.FilterEmployeeId, list.OnlyWithExceptions, RecordsIndexViewModel.NormalizePunches(list.Punches), page, size, field, descending, cancellationToken);
                 pages[page] = result;
             }
 

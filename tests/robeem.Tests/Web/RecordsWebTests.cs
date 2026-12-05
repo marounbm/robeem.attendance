@@ -21,14 +21,14 @@ public sealed class RecordsWebTests
         var handler = new StubHttpHandler(HttpStatusCode.OK, """{"items":[],"total":0,"page":1,"pageSize":25}""");
         var client = new RecordsApiClient(handler.CreateClient());
 
-        await client.ListAsync(null, null, null, null, false, 1, 25, RecordSortField.Date, false, null, null, null, CancellationToken.None);
-        await client.ListAsync(new DateTime(2026, 10, 1, 14, 30, 0), new DateTime(2026, 10, 31), 12, "PendingReview", true, 3, 50, RecordSortField.Worked, true, true, true, true, CancellationToken.None);
+        await client.ListAsync(null, null, null, null, false, 1, 25, RecordSortField.Date, false, null, null, null, null, null, CancellationToken.None);
+        await client.ListAsync(new DateTime(2026, 10, 1, 14, 30, 0), new DateTime(2026, 10, 31), 12, "PendingReview", true, 3, 50, RecordSortField.Worked, true, true, true, true, 2, 4, CancellationToken.None);
 
         var day = new StubHttpHandler(HttpStatusCode.OK, """{"employeeId":7,"employeeName":"Ada Lovelace","processed":true,"versions":[{"id":3,"version":2,"isCurrent":true,"workingHours":"08:00:00"}]}""");
         var detail = await new RecordsApiClient(day.CreateClient()).GetDayAsync(7, new DateTime(2026, 10, 5, 9, 0, 0), CancellationToken.None);
 
         Assert.Equal(
-            ["/api/attendance/records?page=1&pageSize=25", "/api/attendance/records?page=3&pageSize=50&from=2026-10-01&to=2026-10-31&employeeId=12&status=PendingReview&onlyWithExceptions=true&sort=Worked&descending=true&underTime=true&inferred=true&overtime=true"],
+            ["/api/attendance/records?page=1&pageSize=25", "/api/attendance/records?page=3&pageSize=50&from=2026-10-01&to=2026-10-31&employeeId=12&status=PendingReview&onlyWithExceptions=true&sort=Worked&descending=true&underTime=true&inferred=true&overtime=true&minPunches=2&maxPunches=4"],
             handler.Requests.Select(r => r.RequestUri!.PathAndQuery));
         Assert.Equal("/api/attendance/records/7/2026-10-05", day.Requests.Single().RequestUri!.PathAndQuery);
         Assert.Equal(TimeSpan.FromHours(8), Assert.Single(detail!.Versions).WorkingHours);
@@ -40,7 +40,7 @@ public sealed class RecordsWebTests
         var page = new StubHttpHandler(HttpStatusCode.OK, """{"items":[{"employeeId":7,"employeeName":"Ada Lovelace"}],"total":61,"page":2,"pageSize":25}""");
         var options = new StubHttpHandler(HttpStatusCode.OK, """[{"id":7,"name":"Ada Lovelace (E-1)"}]""");
 
-        var result = await new RecordsApiClient(page.CreateClient()).ListAsync(null, null, null, null, false, 2, 25, RecordSortField.Date, false, null, null, null, CancellationToken.None);
+        var result = await new RecordsApiClient(page.CreateClient()).ListAsync(null, null, null, null, false, 2, 25, RecordSortField.Date, false, null, null, null, null, null, CancellationToken.None);
         var employees = await new RecordsApiClient(options.CreateClient()).ListEmployeeOptionsAsync(CancellationToken.None);
 
         Assert.Equal((61, 2, 25, 3), (result.Total, result.Page, result.PageSize, result.PageCount));
@@ -69,9 +69,9 @@ public sealed class RecordsWebTests
         var records = new FakeRecords();
         var controller = Controller(records, ["Employee"]);
 
-        var any = (RecordsIndexViewModel)((ViewResult)await controller.Index("Bogus", null, null, false, null, 0, 0, null, null, CancellationToken.None)).Model!;
+        var any = (RecordsIndexViewModel)((ViewResult)await controller.Index("Bogus", null, null, false, null, 0, 0, null, null, null, CancellationToken.None)).Model!;
         var askedForAny = records.Status;
-        var pending = (RecordsIndexViewModel)((ViewResult)await controller.Index("PendingReview", new DateTime(2026, 10, 1), null, true, 12, 1, 25, null, null, CancellationToken.None)).Model!;
+        var pending = (RecordsIndexViewModel)((ViewResult)await controller.Index("PendingReview", new DateTime(2026, 10, 1), null, true, 12, 1, 25, null, null, null, CancellationToken.None)).Model!;
 
         Assert.Equal(("Any", null), (any.Status, askedForAny));
         Assert.Equal("PendingReview", pending.Status);
@@ -85,7 +85,7 @@ public sealed class RecordsWebTests
         var records = new FakeRecords { Total = 61 };
         var controller = Controller(records, ["HRAdministrator"]);
 
-        var model = (RecordsIndexViewModel)((ViewResult)await controller.Index(RecordsIndexViewModel.OpenExceptions, null, null, false, 4, 1, 20, null, null, CancellationToken.None)).Model!;
+        var model = (RecordsIndexViewModel)((ViewResult)await controller.Index(RecordsIndexViewModel.OpenExceptions, null, null, false, 4, 1, 20, null, null, null, CancellationToken.None)).Model!;
 
         // To the Api it is no status at all, only the days with an exception that is not closed.
         Assert.Equal((null, true), (records.Status, records.OnlyWithExceptions));
@@ -100,14 +100,14 @@ public sealed class RecordsWebTests
         var records = new FakeRecords { Total = 61, ServerPage = 2 };
         var controller = Controller(records, ["HRAdministrator"]);
 
-        var model = (RecordsIndexViewModel)((ViewResult)await controller.Index(null, null, null, false, 12, 9, 7, null, null, CancellationToken.None)).Model!;
+        var model = (RecordsIndexViewModel)((ViewResult)await controller.Index(null, null, null, false, 12, 9, 7, null, null, null, CancellationToken.None)).Model!;
 
         // 7 is not a size on offer, and page 9 was past the end: the server's page is the one shown.
         Assert.Equal((9, RecordsIndexViewModel.DefaultPageSize), (records.PageAsked, records.PageSizeAsked));
         Assert.Equal((2, RecordsIndexViewModel.DefaultPageSize, 61, 12), (model.Page, model.PageSize, model.Total, model.EmployeeId));
         Assert.Equal("Ada Lovelace (E-1)", Assert.Single(model.Employees).Name);
 
-        await controller.Index(null, null, null, false, null, -4, 100, null, null, CancellationToken.None);
+        await controller.Index(null, null, null, false, null, -4, 100, null, null, null, CancellationToken.None);
         Assert.Equal((1, 100), (records.PageAsked, records.PageSizeAsked));
     }
 
@@ -152,7 +152,7 @@ public sealed class RecordsWebTests
     {
         var records = new FakeRecords();
 
-        var model = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["HRAdministrator"]).Index(null, null, null, false, null, 1, 20, sort, dir, CancellationToken.None)).Model!;
+        var model = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["HRAdministrator"]).Index(null, null, null, false, null, 1, 20, sort, dir, null, CancellationToken.None)).Model!;
 
         Assert.Equal((expected, descending), (records.SortAsked, records.DescendingAsked));
         Assert.Equal((expected, descending), (model.Sort, model.Descending));
@@ -180,9 +180,40 @@ public sealed class RecordsWebTests
     {
         var records = new FakeRecords();
 
-        await Controller(records, ["HRAdministrator"]).Index(chosen, null, null, false, null, 1, 20, null, null, CancellationToken.None);
+        await Controller(records, ["HRAdministrator"]).Index(chosen, null, null, false, null, 1, 20, null, null, null, CancellationToken.None);
 
         Assert.Equal((status, underTime, inferred, overtime), (records.StatusAsked, records.UnderTimeAsked, records.InferredAsked, records.OvertimeAsked));
+    }
+
+    [Theory]
+    [InlineData("0", null, 0)]
+    [InlineData("gt0", 1, null)]
+    [InlineData("gt1", 2, null)]
+    [InlineData("gt4", 5, null)]
+    [InlineData("gt5", null, null)]
+    [InlineData(null, null, null)]
+    [InlineData("nonsense", null, null)]
+    public async Task ThePunchesFilter_AsksTheApiForTheNumberOfPunches_AndIgnoresAChoiceItDoesNotOffer(string? punches, int? min, int? max)
+    {
+        var records = new FakeRecords();
+
+        var model = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["HRAdministrator"]).Index(null, null, null, false, null, 1, 20, null, null, punches, CancellationToken.None)).Model!;
+
+        Assert.Equal((min, max), (records.MinPunchesAsked, records.MaxPunchesAsked));
+        Assert.Equal(min is null && max is null ? string.Empty : punches, model.Punches);
+    }
+
+    [Fact]
+    public void ThePunchesFilter_IsKeptByEveryPageSortAndDayLink_AndOffersNoneAndMoreThanZeroToFour()
+    {
+        var model = new RecordsIndexViewModel { Page = 2, PageSize = 10, Total = 100, Punches = "gt2", Sort = RecordSortField.Overtime, Descending = true };
+
+        Assert.Equal([string.Empty, "0", "gt0", "gt1", "gt2", "gt3", "gt4"], RecordsIndexViewModel.PunchChoices.Select(c => c.Value));
+        Assert.Equal("gt2", model.Pager.RouteValues["punches"]);
+        Assert.Equal("gt2", model.SortLink(RecordSortField.Worked)["punches"]);
+        var link = model.DayLink(new RecordDayListItem { EmployeeId = 1, AttendanceDate = new DateTime(2026, 5, 20) }, 0);
+        Assert.Equal("gt2", link["punches"]);
+        Assert.False(new RecordsIndexViewModel().SortLink(RecordSortField.Worked).ContainsKey("punches"));
     }
 
     [Fact]
@@ -414,7 +445,7 @@ public sealed class RecordsWebTests
         var settings = new FakeSettings { Item = new AttendanceSettingsItem { StartDate = new DateTime(2026, 4, 1), LastAttendanceDate = new DateTime(2026, 4, 30) } };
         var controller = Controller(records, ["HRAdministrator"], settings: settings);
 
-        var index = (RecordsIndexViewModel)((ViewResult)await controller.Index(null, null, null, false, null, 1, 20, null, null, CancellationToken.None)).Model!;
+        var index = (RecordsIndexViewModel)((ViewResult)await controller.Index(null, null, null, false, null, 1, 20, null, null, null, CancellationToken.None)).Model!;
         await controller.CheckMissing(null, null, null, null, false, 0, CancellationToken.None);
 
         Assert.Equal((new DateTime(2026, 4, 1), new DateTime(2026, 4, 30)), (index.CheckFrom, index.CheckTo));
@@ -426,8 +457,8 @@ public sealed class RecordsWebTests
     {
         var records = new FakeRecords();
 
-        var asHr = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["HRAdministrator"]).Index(null, null, null, false, null, 1, 20, null, null, CancellationToken.None)).Model!;
-        var asManager = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["Manager"]).Index(null, null, null, false, null, 1, 20, null, null, CancellationToken.None)).Model!;
+        var asHr = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["HRAdministrator"]).Index(null, null, null, false, null, 1, 20, null, null, null, CancellationToken.None)).Model!;
+        var asManager = (RecordsIndexViewModel)((ViewResult)await Controller(records, ["Manager"]).Index(null, null, null, false, null, 1, 20, null, null, null, CancellationToken.None)).Model!;
 
         Assert.Equal((true, false), (asHr.CanCheckMissing, asManager.CanCheckMissing));
     }
@@ -716,6 +747,10 @@ public sealed class RecordsWebTests
 
         public bool? OvertimeAsked { get; private set; }
 
+        public int? MinPunchesAsked { get; private set; }
+
+        public int? MaxPunchesAsked { get; private set; }
+
         public string? StatusAsked { get; private set; }
 
         public int Total { get; set; }
@@ -731,9 +766,10 @@ public sealed class RecordsWebTests
         /// <summary>Gets or sets every day of the list, served page by page; when null, <see cref="Days"/> answers every page.</summary>
         public List<RecordDayListItem>? WholeList { get; set; }
 
-        public Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, CancellationToken cancellationToken)
+        public Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, int? minPunches, int? maxPunches, CancellationToken cancellationToken)
         {
             (SortAsked, DescendingAsked, UnderTimeAsked, StatusAsked, InferredAsked, OvertimeAsked) = (sort, descending, underTime, status, inferred, overtime);
+            (MinPunchesAsked, MaxPunchesAsked) = (minPunches, maxPunches);
             (From, Status, OnlyWithExceptions, EmployeeId) = (from, status, onlyWithExceptions, employeeId);
             (PageAsked, PageSizeAsked) = (page, pageSize);
             ListCalls++;

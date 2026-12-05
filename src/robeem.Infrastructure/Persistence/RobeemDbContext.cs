@@ -92,6 +92,8 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
 
     public DbSet<PayCompensationDraft> PayCompensationDrafts => Set<PayCompensationDraft>();
 
+    public DbSet<AttendanceCorrectionDraft> AttendanceCorrectionDrafts => Set<AttendanceCorrectionDraft>();
+
     public DbSet<AttendanceSettings> AttendanceSettings => Set<AttendanceSettings>();
 
     public DbSet<AttendanceRuleSet> AttendanceRuleSets => Set<AttendanceRuleSet>();
@@ -128,6 +130,7 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
         async Task DeleteAsync<T>(string name, IQueryable<T> rows) =>
             deleted.Add(new AttendanceDataCount { Name = name, Count = await rows.ExecuteDeleteAsync(cancellationToken) });
 
+        await DeleteAsync("Correction drafts", AttendanceCorrectionDrafts);
         await DeleteAsync("Compensation drafts", PayCompensationDrafts);
         await DeleteAsync("Compensation decisions", PayCompensationDecisions);
         await AttendanceCorrections.ExecuteUpdateAsync(s => s.SetProperty(c => c.CancelsCorrectionId, (int?)null), cancellationToken);
@@ -195,6 +198,7 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
                 .ExecuteUpdateAsync(s => s.SetProperty(n => n.DuplicateOfTransactionId, (int?)null), cancellationToken);
         }
 
+        await Step("Correction drafts", AttendanceCorrectionDrafts.Where(d => ids.Contains(d.EmployeeId)));
         await Step("Corrections", AttendanceCorrections.Where(c => ids.Contains(c.EmployeeId)));
         await Step("Exceptions", AttendanceExceptions.Where(e => ids.Contains(e.EmployeeId)));
         await Step("Exception groups", AttendanceExceptionGroups.Where(g => ids.Contains(g.EmployeeId)));

@@ -47,7 +47,7 @@ public sealed class MyAttendanceController : Controller
         if (mine is { } employee)
         {
             // The range is short enough for every day to fit on one page of the largest size.
-            days = (await _records.ListAsync(start, end, employee, null, false, 1, 200, RecordSortField.Date, false, null, null, null, cancellationToken)).Items;
+            days = (await _records.ListAsync(start, end, employee, null, false, 1, 200, RecordSortField.Date, false, null, null, null, null, null, cancellationToken)).Items;
             exceptions = (await _exceptions.ListAsync("All", start, end, employee, 200, cancellationToken)).OrderBy(e => e.AttendanceDate).ThenBy(e => e.Id).ToList();
         }
 
@@ -66,7 +66,7 @@ public sealed class MyAttendanceController : Controller
     /// <summary>The date of the employee's latest calculated day, or null when none was calculated.</summary>
     private async Task<DateTime?> LatestDayAsync(int employeeId, CancellationToken cancellationToken)
     {
-        var latest = await _records.ListAsync(null, null, employeeId, null, false, 1, 1, RecordSortField.Date, true, null, null, null, cancellationToken);
+        var latest = await _records.ListAsync(null, null, employeeId, null, false, 1, 1, RecordSortField.Date, true, null, null, null, null, null, cancellationToken);
         return latest.Items.Count > 0 ? latest.Items[0].AttendanceDate.Date : null;
     }
 }

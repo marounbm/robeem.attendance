@@ -676,7 +676,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                 .ToHashSet();
             var absent = employee.Hourly || isClosed
                 ? []
-                : await AbsentLinesAsync(employee.Id, start, end, unsettled.Where(e => e.EmployeeId == employee.Id).Select(e => (e.AttendanceDate.Date, e.ExceptionType)).ToList(), days, periods, covered, cancellationToken);
+                : await AbsentLinesAsync(employee.Id, start, end, unsettled.Where(e => e.EmployeeId == employee.Id).Select(e => (e.AttendanceDate.Date, e.ExceptionType)).ToList(), days, periods, covered, mine, deciders, cancellationToken);
             lines.AddRange(absent);
 
             var drafts = allDrafts.Where(d => d.EmployeeId == employee.Id).ToList();
@@ -685,6 +685,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             // The days with attendance data that payroll may not pay for yet; a day inside a period closed for the company is not waiting for anything.
             var payableDates = days.Select(d => d.AttendanceDate.Date).ToHashSet();
             var absentDates = absent.Select(l => l.Date.Date).ToHashSet();
+            var absentUndecided = absent.Where(l => l.NeedsDecision).Select(l => l.Date.Date).ToHashSet();
             var notReady = summaries.Where(s => s.EmployeeId == employee.Id).Select(s => s.AttendanceDate.Date)
                 .Concat(unsettled.Where(e => e.EmployeeId == employee.Id).Select(e => e.AttendanceDate.Date))
                 .Distinct()
@@ -693,7 +694,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                 .ToList();
 
             var hasEnded = end < today;
-            var cannotClose = isClosed ? null : CannotCloseReason(hasEnded, end, notReady) ?? (absentDates.Count > 0 ? AbsentReason(absentDates) : null);
+            var cannotClose = isClosed ? null : CannotCloseReason(hasEnded, end, notReady) ?? (absentUndecided.Count > 0 ? AbsentReason(absentUndecided) : null);
             var latestDraft = ordered.Where(l => l.DraftDecision is not null).Select(l => drafts.FirstOrDefault(d => d.AttendanceDate.Date == l.Date.Date && d.LineKind.ToString() == l.LineKind)).Where(d => d is not null).MaxBy(d => d!.SavedAt);
 
             reports[employee.Id] = new CompensationReport
@@ -734,6 +735,8 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
         IReadOnlyList<PayrollAttendanceDay> payable,
         IReadOnlyList<ExcusedPeriod> periods,
         HashSet<DateTime> covered,
+        IReadOnlyList<PayCompensationDecision> decisions,
+        IReadOnlyDictionary<int, string> deciders,
         CancellationToken cancellationToken)
     {
         var payableDates = payable.Select(d => d.AttendanceDate.Date).ToHashSet();
@@ -768,7 +771,7 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             if (minutes > 0)
             {
                 var scheduled = string.Join("; ", day.Shifts.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.StartsAt:HH:mm}–{s.EndsAt:HH:mm}")));
-                lines.Add(CompensationCalculator.AbsentLine(date, scheduled, minutes));
+                lines.Add(CompensationCalculator.AbsentLine(date, scheduled, minutes, decisions, deciders));
             }
         }
 

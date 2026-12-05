@@ -69,6 +69,8 @@ public interface IRobeemDbContext
 
     DbSet<PayCompensationDraft> PayCompensationDrafts { get; }
 
+    DbSet<AttendanceCorrectionDraft> AttendanceCorrectionDrafts { get; }
+
     DbSet<AttendanceSettings> AttendanceSettings { get; }
 
     DbSet<AttendanceRuleSet> AttendanceRuleSets { get; }

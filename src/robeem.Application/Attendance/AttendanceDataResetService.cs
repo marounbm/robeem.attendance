@@ -33,6 +33,7 @@ public sealed class AttendanceDataResetService : IAttendanceDataResetService
             Count("Exceptions", await _db.AttendanceExceptions.CountAsync(cancellationToken)),
             Count("Exception groups", await _db.AttendanceExceptionGroups.CountAsync(cancellationToken)),
             Count("Corrections", await _db.AttendanceCorrections.CountAsync(cancellationToken)),
+            Count("Correction drafts", await _db.AttendanceCorrectionDrafts.CountAsync(cancellationToken)),
             Count("Approvals", await _db.AttendanceApprovals.CountAsync(cancellationToken)),
             Count("Compensation drafts", await _db.PayCompensationDrafts.CountAsync(cancellationToken)),
             Count("Compensation decisions", await _db.PayCompensationDecisions.CountAsync(cancellationToken)),

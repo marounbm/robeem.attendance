@@ -94,6 +94,16 @@
 <form method="post" asp-action="Correct" id="correction-form" data-required="@string.Join(",", day.RequiredPunches)">
     <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
     <div id="completeness-alert" class="alert alert-danger" role="alert" hidden></div>
+    @if (day.Draft is { } draft)
+    {
+        <div class="alert @(draft.CanSend ? "alert-info" : "alert-warning")" role="status">
+            A draft saved on @DisplayFormats.DateTime(draft.SavedAt) is on this page. Nothing has been sent for approval.
+            @if (!draft.CanSend)
+            {
+                <div class="mt-1"><strong>It can't be sent as it is:</strong> @draft.CannotSendReason</div>
+            }
+        </div>
+    }
     <input type="hidden" name="Date" value="@day.Date.ToString("yyyy-MM-dd")" />
     <input type="hidden" name="FromDay" value="@(Model.Form.FromDay ? "true" : "false")" />
     <input type="hidden" name="FromMine" value="@(Model.Form.FromMine ? "true" : "false")" />
@@ -253,7 +263,8 @@
             {
                 <text>The day must have: @string.Join(", ", day.RequiredPunches.Select(t => DisplayFormats.Words(t).ToLowerInvariant())).</text>
             }
-            It can't be sent for approval otherwise.
+            It can't be sent for approval otherwise. A correction that would raise a new exception on the day, such as a late check-in or a day worked short,
+            can't be sent either: save it as a draft, or change it.
         </p>
 
         <div class="card mb-3">
@@ -273,6 +284,7 @@
         </div>
 
         <button type="submit" class="btn btn-primary">@(day.IsOnBehalf && day.OnBehalfOutcome == DayCorrectionOutcome.AppliedAtOnce ? "Apply the correction" : "Send for approval")</button>
+        <button type="submit" class="btn btn-outline-secondary" asp-action="SaveDraft" data-draft="true" formnovalidate title="Keeps what you entered so you can come back to it. Nothing is sent for approval.">Save draft</button>
         @if (Model.Form.FromDay)
         {
             <a asp-controller="Records" asp-action="Day" asp-all-route-data="Model.BackToDayValues()" class="btn btn-link">Cancel</a>
@@ -370,6 +382,12 @@
             };
 
             form.addEventListener('submit', function (event) {
+                // A draft may be unfinished: it is not held to what sending is held to.
+                if (event.submitter && event.submitter.dataset.draft) {
+                    alertBox.hidden = true;
+                    return;
+                }
+
                 // The punches the day would have: [type, minutes since the start of the day].
                 var punches = [];
                 document.querySelectorAll('tr[data-counts-as]').forEach(function (row) {

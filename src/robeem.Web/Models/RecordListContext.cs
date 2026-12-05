@@ -16,6 +16,9 @@ public sealed class RecordListContext
 
     public bool OnlyWithExceptions { get; init; }
 
+    /// <summary>Gets the list's Punches filter (see <see cref="RecordsIndexViewModel.PunchChoices"/>); empty for none.</summary>
+    public string? Punches { get; init; }
+
     /// <summary>Gets the one employee the list was filtered to. Named apart from the day's own <c>employeeId</c>.</summary>
     public int? FilterEmployeeId { get; init; }
 
@@ -79,6 +82,11 @@ public sealed class RecordListContext
         if (FilterEmployeeId is { } employeeId)
         {
             values[employeeKey] = employeeId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (!string.IsNullOrEmpty(Punches))
+        {
+            values["punches"] = Punches;
         }
 
         if (!string.IsNullOrEmpty(Sort))

@@ -48,7 +48,40 @@ public sealed class AttendanceCorrectionsController : ControllerBase
     }
 
     /// <summary>
+    /// Keeps the edits of one day as the signed-in user's draft, without sending them: nothing is proposed and no approver sees it, and the edits
+    /// are not held to what sending is held to. Saving again replaces the draft; saving no edits deletes it. Same people as <see cref="ProposeDay"/>.
+    /// </summary>
+    [HttpPut("day/draft")]
+    [Authorize(Roles = AttendanceRoles.ExceptionViewers)]
+    public async Task<ActionResult<CreatedResponse>> SaveDayDraft(DayCorrectionRequest request, CancellationToken cancellationToken)
+    {
+        if (_user.EmployeeId is not { } self)
+        {
+            return NoEmployeeIdentity();
+        }
+
+        var result = await _days.SaveDraftAsync(request.EmployeeId ?? self, request, Viewer(self), cancellationToken);
+        if (result.NotFound)
+        {
+            return NotFound();
+        }
+
+        if (result.Succeeded)
+        {
+            return Ok(new CreatedResponse { Id = result.Id!.Value });
+        }
+
+        foreach (var (field, message) in result.Errors)
+        {
+            ModelState.AddModelError(field, message);
+        }
+
+        return ValidationProblem(ModelState);
+    }
+
+    /// <summary>
     /// Sends the corrections of one day: punches given another type, missing punches added, punches ignored. They are decided together.
+    /// A correction that would raise a new exception on the day is refused (it can be kept as a draft, <see cref="SaveDayDraft"/>).
     /// The sender is the signed-in user, never a field of the request. The day is theirs, unless the request names another employee:
     /// only that employee's manager or HR may, and they take the steps of the approval they hold (the correction may apply at once).
     /// </summary>

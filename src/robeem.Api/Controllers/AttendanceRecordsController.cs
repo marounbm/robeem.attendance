@@ -48,13 +48,21 @@ public sealed class AttendanceRecordsController : ControllerBase
     /// <param name="underTime">true: only the days shown as Under timed (approved, with time worked short of the schedule); false: not those; absent: all.</param>
     /// <param name="inferred">true: only the days whose calculation used an inferred punch type; false: not those; absent: all.</param>
     /// <param name="overtime">true: only the days with overtime; false: not those; absent: all.</param>
+    /// <param name="minPunches">Only days with at least this many punches that count (the Punches column); absent: no lower limit.</param>
+    /// <param name="maxPunches">Only days with at most this many punches that count; absent: no upper limit. 0 finds the days with none.</param>
     [HttpGet]
     [Authorize(Roles = AttendanceRoles.ExceptionViewers)]
-    public async Task<ActionResult<PagedResult<RecordDayListItem>>> List(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, string? sort, bool descending, bool? underTime, bool? inferred, bool? overtime, CancellationToken cancellationToken)
+    public async Task<ActionResult<PagedResult<RecordDayListItem>>> List(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, string? sort, bool descending, bool? underTime, bool? inferred, bool? overtime, int? minPunches, int? maxPunches, CancellationToken cancellationToken)
     {
         if (AttendanceViewers.For(_user) is not { } viewer)
         {
             return NotLinked();
+        }
+
+        if (minPunches < 0 || maxPunches < 0)
+        {
+            ModelState.AddModelError(minPunches < 0 ? nameof(minPunches) : nameof(maxPunches), "A number of punches can't be negative.");
+            return ValidationProblem(ModelState);
         }
 
         AttendanceRecordStatus? parsed = null;
@@ -76,7 +84,7 @@ public sealed class AttendanceRecordsController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        var filter = new RecordFilter(from, to, employeeId, parsed, onlyWithExceptions, page <= 0 ? 1 : page, pageSize <= 0 ? DefaultPageSize : pageSize, field, descending, underTime, inferred, overtime);
+        var filter = new RecordFilter(from, to, employeeId, parsed, onlyWithExceptions, page <= 0 ? 1 : page, pageSize <= 0 ? DefaultPageSize : pageSize, field, descending, underTime, inferred, overtime, minPunches, maxPunches);
         return Ok(await _records.ListDaysAsync(filter, viewer, cancellationToken));
     }
 

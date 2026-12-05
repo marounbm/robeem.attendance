@@ -17,4 +17,7 @@ public interface ICorrectionsApiClient
 
     /// <summary>Sends the corrections of a day for approval, together: the user's own, or the employee the request names.</summary>
     Task<ApiCommandResult<CreatedResponse>> ProposeDayAsync(DayCorrectionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Keeps the edits of a day as the user's draft, without sending them for approval.</summary>
+    Task<ApiCommandResult<CreatedResponse>> SaveDayDraftAsync(DayCorrectionRequest request, CancellationToken cancellationToken);
 }

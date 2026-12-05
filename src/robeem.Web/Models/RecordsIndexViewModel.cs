@@ -26,6 +26,13 @@ public sealed class RecordsIndexViewModel
     /// </summary>
     public static IReadOnlyList<string> Statuses { get; } = ["Any", OpenExceptions, "PendingReview", "Approved", UnderTimed, Overtime, Inferred, "Rejected"];
 
+    /// <summary>
+    /// Gets what the Punches filter offers, as the value in the address and the words shown: the days with no punch that counts, and those with more
+    /// than 0 up to more than 4. The first choice is no filter.
+    /// </summary>
+    public static IReadOnlyList<(string Value, string Label)> PunchChoices { get; } =
+        [(string.Empty, "Any number"), ("0", "0 (none)"), ("gt0", "> 0"), ("gt1", "> 1"), ("gt2", "> 2"), ("gt3", "> 3"), ("gt4", "> 4")];
+
     /// <summary>Gets the page sizes the user can choose from.</summary>
     public static IReadOnlyList<int> PageSizes { get; } = [10, DefaultPageSize, 50, 100, 200];
 
@@ -48,6 +55,9 @@ public sealed class RecordsIndexViewModel
     public DateTime? To { get; init; }
 
     public bool OnlyWithExceptions { get; init; }
+
+    /// <summary>Gets the Punches filter's choice, one of the values of <see cref="PunchChoices"/>; empty for no filter.</summary>
+    public string Punches { get; init; } = string.Empty;
 
     /// <summary>Gets the one employee shown, or null for everyone the user may see.</summary>
     public int? EmployeeId { get; init; }
@@ -79,6 +89,20 @@ public sealed class RecordsIndexViewModel
         RouteValues = FilterValues(),
     };
 
+    /// <summary>Gets the choice of the Punches filter that an address asks for: one of the offered values, else empty (no filter).</summary>
+    public static string NormalizePunches(string? punches) => PunchChoices.Any(c => c.Value == punches) ? punches! : string.Empty;
+
+    /// <summary>
+    /// Gets the lowest and highest number of punches that a Punches choice keeps: <c>0</c> keeps the days with none, and <c>gtN</c> the days with more than N.
+    /// No limit is null.
+    /// </summary>
+    public static (int? Min, int? Max) PunchLimits(string? punches) => NormalizePunches(punches) switch
+    {
+        "0" => (null, 0),
+        { Length: > 2 } choice => (int.Parse(choice[2..], CultureInfo.InvariantCulture) + 1, null),
+        _ => (null, null),
+    };
+
     /// <summary>Gets the name a column has in the address.</summary>
     public static string SortName(RecordSortField field) => field.ToString().ToLowerInvariant();
 
@@ -107,6 +131,7 @@ public sealed class RecordsIndexViewModel
             To = To,
             OnlyWithExceptions = OnlyWithExceptions,
             FilterEmployeeId = EmployeeId,
+            Punches = Punches,
             Sort = Sort != RecordSortField.Date || Descending ? SortName(Sort) : null,
             Dir = Descending ? "desc" : "asc",
             PageSize = PageSize,
@@ -158,6 +183,11 @@ public sealed class RecordsIndexViewModel
         if (EmployeeId is { } employeeId)
         {
             values["employeeId"] = employeeId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (Punches.Length > 0)
+        {
+            values["punches"] = Punches;
         }
 
         return values;

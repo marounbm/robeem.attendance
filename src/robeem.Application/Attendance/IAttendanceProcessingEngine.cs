@@ -1,3 +1,5 @@
+using robeem.DataModel;
+
 namespace robeem.Application.Attendance;
 
 /// <summary>
@@ -20,4 +22,10 @@ public interface IAttendanceProcessingEngine
     /// instance because the punch arrived late, is closed as auto-resolved.
     /// </remarks>
     Task<DayProcessingResult> ProcessEmployeeDayAsync(int employeeId, DateTime date, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the exceptions the day would raise if <paramref name="proposed"/> were applied to it, and writes nothing: no record, summary or
+    /// exception is saved, and the proposed rows are not saved either. They are laid over the day's punches as an applied correction would be.
+    /// </summary>
+    Task<IReadOnlyList<PreviewedException>> PreviewExceptionsAsync(int employeeId, DateTime date, IReadOnlyList<AttendanceCorrection> proposed, CancellationToken cancellationToken);
 }

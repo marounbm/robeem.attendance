@@ -569,6 +569,12 @@ public sealed class ApprovalsWebTests
             return Task.FromResult(Refusal is null ? ApiCommandResult<CreatedResponse>.Ok(new CreatedResponse { Id = 1 }) : ApiCommandResult<CreatedResponse>.Refused(Refusal));
         }
 
+        public Task<ApiCommandResult<CreatedResponse>> SaveDayDraftAsync(DayCorrectionRequest request, CancellationToken cancellationToken)
+        {
+            DayRequests.Add(request);
+            return Task.FromResult(ApiCommandResult<CreatedResponse>.Ok(new CreatedResponse { Id = 1 }));
+        }
+
         public Task<ApiCommandResult<CreatedResponse>> ProposeAsync(ProposeCorrectionRequest request, CancellationToken cancellationToken)
         {
             Proposals.Add((request.ExceptionId, request.ProposedValue, request.Justification));

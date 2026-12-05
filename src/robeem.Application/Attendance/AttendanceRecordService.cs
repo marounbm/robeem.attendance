@@ -113,6 +113,27 @@ public sealed class AttendanceRecordService : IAttendanceRecordService
                 : days.Where(d => d.TotalOvertimeHours <= TimeSpan.Zero);
         }
 
+        // The number of punches that count on the day, as the list's Punches column counts them.
+        if (filter.MinPunches is { } minPunches)
+        {
+            days = days.Where(d => _db.NormalizedAttendanceTransactions.Count(n =>
+                n.EmployeeId == d.EmployeeId
+                && n.AttendanceDate == d.AttendanceDate
+                && n.DuplicateStatus == DuplicateStatus.Unique
+                && n.ProcessingStatus != NormalizedTransactionProcessingStatus.Excluded
+                && n.ExceptionStatus != TransactionExceptionStatus.FlaggedUnrecognizedDevice) >= minPunches);
+        }
+
+        if (filter.MaxPunches is { } maxPunches)
+        {
+            days = days.Where(d => _db.NormalizedAttendanceTransactions.Count(n =>
+                n.EmployeeId == d.EmployeeId
+                && n.AttendanceDate == d.AttendanceDate
+                && n.DuplicateStatus == DuplicateStatus.Unique
+                && n.ProcessingStatus != NormalizedTransactionProcessingStatus.Excluded
+                && n.ExceptionStatus != TransactionExceptionStatus.FlaggedUnrecognizedDevice) <= maxPunches);
+        }
+
         if (filter.OnlyWithExceptions)
         {
             days = days.Where(d => d.ExceptionCount > 0);

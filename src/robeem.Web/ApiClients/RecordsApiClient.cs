@@ -23,7 +23,7 @@ public sealed class RecordsApiClient : IRecordsApiClient
         return await ApiResponses.ReadAsync<List<EmployeeOption>>(response, cancellationToken);
     }
 
-    public async Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, CancellationToken cancellationToken)
+    public async Task<PagedResult<RecordDayListItem>> ListAsync(DateTime? from, DateTime? to, int? employeeId, string? status, bool onlyWithExceptions, int page, int pageSize, RecordSortField sort, bool descending, bool? underTime, bool? inferred, bool? overtime, int? minPunches, int? maxPunches, CancellationToken cancellationToken)
     {
         var query = new Dictionary<string, string?>
         {
@@ -78,6 +78,16 @@ public sealed class RecordsApiClient : IRecordsApiClient
         if (overtime is { } over)
         {
             query["overtime"] = over ? "true" : "false";
+        }
+
+        if (minPunches is { } min)
+        {
+            query["minPunches"] = min.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (maxPunches is { } max)
+        {
+            query["maxPunches"] = max.ToString(CultureInfo.InvariantCulture);
         }
 
         using var response = await _http.GetAsync(QueryHelpers.AddQueryString(Path, query), cancellationToken);

@@ -438,6 +438,42 @@ public sealed class AttendanceRecordServiceTests : AttendanceEngineTestBase
     }
 
     [Fact]
+    public async Task ThePunchesFilter_KeepsTheDaysWithAtLeastOrAtMostThatManyPunchesThatCount_AsThePunchesColumnCountsThem()
+    {
+        // Monday: no punch. Tuesday: one. Wednesday: three, and a fourth that does not count (a duplicate).
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            db.AttendanceDaySummaries.AddRange(
+                new AttendanceDaySummary { EmployeeId = EmployeeId, AttendanceDate = Monday, Status = AttendanceRecordStatus.Approved },
+                new AttendanceDaySummary { EmployeeId = EmployeeId, AttendanceDate = Monday.AddDays(1), Status = AttendanceRecordStatus.Approved },
+                new AttendanceDaySummary { EmployeeId = EmployeeId, AttendanceDate = Monday.AddDays(2), Status = AttendanceRecordStatus.Approved });
+            db.SaveChanges();
+        }
+
+        AddPunch(NormalizedEventType.CheckIn, Monday.AddDays(1).AddHours(8));
+        AddPunch(NormalizedEventType.CheckIn, Monday.AddDays(2).AddHours(8));
+        AddPunch(NormalizedEventType.BreakOut, Monday.AddDays(2).AddHours(12));
+        AddPunch(NormalizedEventType.CheckOut, Monday.AddDays(2).AddHours(17));
+        using (var db = Database.CreateContext(TestDatabase.TenantA))
+        {
+            var duplicate = db.NormalizedAttendanceTransactions.OrderBy(n => n.Id).Last();
+            duplicate.DuplicateStatus = DuplicateStatus.DuplicateConfirmed;
+            db.SaveChanges();
+        }
+
+        var hr = new ExceptionViewer(900, false, false, true);
+        async Task<List<DateTime>> Days(int? min, int? max) =>
+            (await ListAsync(Everything with { MinPunches = min, MaxPunches = max }, hr)).Select(d => d.AttendanceDate).ToList();
+
+        Assert.Equal([Monday], await Days(null, 0));
+        Assert.Equal([Monday.AddDays(1), Monday.AddDays(2)], await Days(1, null));
+        Assert.Equal([Monday.AddDays(2)], await Days(2, null));
+        Assert.Equal([], await Days(3, null));
+        Assert.Equal([Monday, Monday.AddDays(1)], await Days(null, 1));
+        Assert.Equal([Monday.AddDays(1)], await Days(1, 1));
+    }
+
+    [Fact]
     public async Task TheOvertimeFilter_FindsTheDaysWithOvertime_AndLeavesThemOutOfTheRest_WhateverTheirStatus()
     {
         using (var db = Database.CreateContext(TestDatabase.TenantA))

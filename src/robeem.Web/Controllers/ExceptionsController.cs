@@ -40,6 +40,11 @@ public sealed class ExceptionsController : Controller
         }
 
         var form = DayCorrectionForm.For(day);
+        if (day.Draft is { } draft)
+        {
+            form.WithDraft(draft);
+        }
+
         form.FromDay = fromDay;
         form.FromMine = fromMine;
         return View(new DayCorrectionViewModel { Day = day, Form = form, List = FromList(list) });
@@ -88,6 +93,39 @@ public sealed class ExceptionsController : Controller
         }
 
         return View(new DayCorrectionViewModel { Day = day, Form = form.WithPunchesOf(day), List = FromList(list) });
+    }
+
+    /// <summary>
+    /// Keeps what is on the page as the user's draft, without sending it. A draft is not held to what sending is held to: it may be unfinished, or
+    /// raise a new exception, which would stop it from being sent. The page is shown again with the draft.
+    /// </summary>
+    [HttpPost]
+    [RequiresEmployee]
+    public async Task<IActionResult> SaveDraft(DayCorrectionForm form, CancellationToken cancellationToken, RecordListContext? list = null)
+    {
+        var employeeId = OtherThanSelf(form.EmployeeId);
+        var edits = form.ToEdits();
+        var result = await _corrections.SaveDayDraftAsync(
+            new DayCorrectionRequest { EmployeeId = employeeId, Date = form.Date.Date, Justification = form.Justification ?? string.Empty, Edits = edits },
+            cancellationToken);
+        if (await _corrections.GetDayAsync(form.Date.Date, employeeId, cancellationToken) is not { } day)
+        {
+            return NotFound();
+        }
+
+        if (result.Succeeded)
+        {
+            TempData["StatusMessage"] = edits.Count == 0 && string.IsNullOrWhiteSpace(form.Justification)
+                ? "There was nothing to keep, so no draft is saved."
+                : "Your draft was saved. Nothing was sent for approval.";
+        }
+
+        foreach (var message in result.Messages)
+        {
+            ModelState.AddModelError(string.Empty, message);
+        }
+
+        return View(nameof(Correct), new DayCorrectionViewModel { Day = day, Form = form.WithPunchesOf(day), List = FromList(list) });
     }
 
     /// <summary>A manager or HR accepts a break exception as it is. The reason is required; the Api checks the user may.</summary>

@@ -45,6 +45,36 @@ public sealed class DayCorrectionForm
             .ToList(),
     };
 
+    /// <summary>Fills the form with a saved draft: its choices on the punches that are still there, the punches it adds, and its reason.</summary>
+    public DayCorrectionForm WithDraft(DayCorrectionDraft draft)
+    {
+        var chosen = draft.Edits
+            .Where(e => e.Action is DayCorrectionRequest.Change or DayCorrectionRequest.Ignore)
+            .GroupBy(e => (e.TransactionId, e.CorrectionId))
+            .ToDictionary(g => g.Key, g => g.First());
+        Punches = Punches
+            .Select(p => new PunchChoice
+            {
+                TransactionId = p.TransactionId,
+                CorrectionId = p.CorrectionId,
+                Action = chosen.TryGetValue((p.TransactionId, p.CorrectionId), out var edit)
+                    ? (edit.Action == DayCorrectionRequest.Ignore ? DayCorrectionRequest.Ignore : edit.EventType)
+                    : null,
+            })
+            .ToList();
+        Added = draft.Edits
+            .Where(e => e.Action == DayCorrectionRequest.Add)
+            .Select(e => new AddedPunch
+            {
+                EventType = e.EventType,
+                Time = e.At is { } at ? TimeOnly.FromDateTime(at) : null,
+                AfterMidnight = e.At is { } later && later.Date > Date.Date,
+            })
+            .ToList();
+        Justification = draft.Justification;
+        return this;
+    }
+
     /// <summary>Gets what was typed, on the punches of the day as they are now, so the page can be shown again with the same choices.</summary>
     public DayCorrectionForm WithPunchesOf(DayCorrectionView day)
     {

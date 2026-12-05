@@ -57,6 +57,15 @@
             }
         </select>
     </div>
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="punches">Punches</label>
+        <select id="punches" name="punches" class="form-select" title="Only the days with this number of punches that count (the Punches column)">
+            @foreach (var (value, label) in RecordsIndexViewModel.PunchChoices)
+            {
+                <option value="@value" selected="@(value == Model.Punches)">@label</option>
+            }
+        </select>
+    </div>
     <partial name="_MonthPicker" model="@((Model.From, Model.To))" />
     <div class="col-auto">
         <label class="form-label small mb-0" for="from">From</label>

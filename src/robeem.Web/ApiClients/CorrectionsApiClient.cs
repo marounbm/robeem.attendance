@@ -34,4 +34,10 @@ public sealed class CorrectionsApiClient : ICorrectionsApiClient
         using var response = await _http.PostAsJsonAsync($"{Path}/day", request, cancellationToken);
         return await ApiResponses.CommandAsync<CreatedResponse>(response, cancellationToken);
     }
+
+    public async Task<ApiCommandResult<CreatedResponse>> SaveDayDraftAsync(DayCorrectionRequest request, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PutAsJsonAsync($"{Path}/day/draft", request, cancellationToken);
+        return await ApiResponses.CommandAsync<CreatedResponse>(response, cancellationToken);
+    }
 }

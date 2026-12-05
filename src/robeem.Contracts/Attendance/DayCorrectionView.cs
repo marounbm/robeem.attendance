@@ -34,6 +34,9 @@ public sealed class DayCorrectionView
     /// </summary>
     public string? OnBehalfOutcome { get; init; }
 
+    /// <summary>Gets the viewer's saved draft of a correction of this day; null when they have none.</summary>
+    public DayCorrectionDraft? Draft { get; set; }
+
     /// <summary>Gets a value indicating whether the viewer can send a correction for the day now.</summary>
     public bool CanCorrect { get; init; }
 
