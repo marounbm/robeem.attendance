@@ -87,6 +87,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IAttendanceVendorService, AttendanceVendorService>();
         services.AddScoped<IAttendanceConnectorService, AttendanceConnectorService>();
         services.AddScoped<IAttendanceConnectionService, AttendanceConnectionService>();
+        services.AddScoped<IAttendanceAgentService, AttendanceAgentService>();
+        services.AddScoped<IAgentGateway, AgentGateway>();
         services.AddSingleton<IPayloadDecryptorCatalog, PayloadDecryptorCatalog>();
         services.AddScoped<IAttendanceDeviceTypeService, AttendanceDeviceTypeService>();
         services.AddScoped<IAttendanceTransportService, AttendanceTransportService>();

@@ -405,6 +405,12 @@ Set them on the Api pool (the helper from 5.1 must be defined in this window). N
 if (-not (Get-Command Set-PoolEnv -ErrorAction SilentlyContinue)) { throw 'Define Set-PoolEnv first (section 5.1).' }
 $api = 'robeem-attendance-poc-api'
 
+# A random key for Catalog__ServiceKey. ([RandomNumberGenerator]::GetBytes(48) exists only in PowerShell 7, not in Windows PowerShell 5.1.)
+$keyBytes = New-Object byte[] 48
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($keyBytes)
+$rng.Dispose()
+
 $secure = Read-Host 'Password of robeem_attendance_poc_user' -AsSecureString
 $dbPassword = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
 
@@ -415,7 +421,7 @@ $settings = [ordered]@{
     'Tenancy__DefaultTenantId'                     = 'poc'
     'Tenancy__PrimeTenantId'                       = 'poc'
     'Catalog__PrimeApiBaseUrl'                     = 'https://preview.robeem.com:9080/'
-    'Catalog__ServiceKey'                          = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+    'Catalog__ServiceKey'                          = [Convert]::ToBase64String($keyBytes)
     'Database__InitializeOnStartup'                = 'true'
     'Tenancy__Tenants__0__Id'                      = 'poc'
     'Tenancy__Tenants__0__Name'                    = 'Robeem Attendance PoC'
@@ -427,7 +433,7 @@ foreach ($name in $settings.Keys) { Set-PoolEnv $api $name $settings[$name] }
 # a secret that a connection names (section 5.2 table), only when you have one:
 # Set-PoolEnv $api 'Secrets__poc__<reference>' '<secret>'
 
-Remove-Variable dbPassword, secure, settings
+Remove-Variable dbPassword, secure, settings, keyBytes, rng
 ```
 
 Check the names and values, with the password hidden:

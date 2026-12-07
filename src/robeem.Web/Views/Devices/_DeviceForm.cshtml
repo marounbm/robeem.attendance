@@ -98,6 +98,18 @@
             </div>
             <span asp-validation-for="Input.PunchTypes" class="text-danger small"></span>
         </div>
+        <div class="col-md-6">
+            <label asp-for="Input.Host" class="form-label"></label>
+            <input asp-for="Input.Host" class="form-control" autocomplete="off" maxlength="255" placeholder="e.g. 192.168.1.201" />
+            <div class="form-text">Only for a machine an <a asp-controller="Agents" asp-action="Index">agent</a> reads: its address on the office network, as the agent's computer sees it.</div>
+            <span asp-validation-for="Input.Host" class="text-danger small"></span>
+        </div>
+        <div class="col-md-3">
+            <label asp-for="Input.Port" class="form-label"></label>
+            <input asp-for="Input.Port" class="form-control" type="number" min="1" max="65535" placeholder="4370" />
+            <div class="form-text">Empty: the machine's usual port (4370 for ZKTeco).</div>
+            <span asp-validation-for="Input.Port" class="text-danger small"></span>
+        </div>
         <div class="col-12 form-text">
             The model and the software and SDK versions are for your records. The time zone is the one the device's clock runs in:
             a punch without a UTC offset is read in it.

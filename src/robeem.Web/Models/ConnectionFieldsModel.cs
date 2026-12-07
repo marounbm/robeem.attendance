@@ -1,4 +1,5 @@
 using robeem.Contracts.Attendance;
+using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Web.Models;
 
@@ -13,6 +14,9 @@ public sealed class ConnectionFieldsModel
 
     /// <summary>Gets what each transport declares; the form follows the transport chosen in <see cref="TransportSelectId"/>.</summary>
     public IReadOnlyList<TransportDescriptorItem> Descriptors { get; init; } = [];
+
+    /// <summary>Gets the tenant's office agents: the <c>agentId</c> setting of a device-SDK connection is chosen from them.</summary>
+    public IReadOnlyList<AgentItem> Agents { get; init; } = [];
 
     /// <summary>Gets the id of the transport dropdown on the page.</summary>
     public string TransportSelectId { get; init; } = string.Empty;

@@ -18,6 +18,9 @@ public static class AttendanceAuditActions
     /// <summary>A person tested a connection. The entry says whether it worked, never what the other end answered.</summary>
     public const string ConnectionTested = "ConnectionTested";
 
+    /// <summary>An office agent was created, renamed, switched on or off, or given a new token. The entry never holds the token.</summary>
+    public const string AgentChanged = "AgentChanged";
+
     /// <summary>A pay period was created, closed or reopened.</summary>
     public const string PayPeriodChanged = "PayPeriodChanged";
 

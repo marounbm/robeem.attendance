@@ -15,6 +15,7 @@ public static class AuditActionCatalog
         "IntegrationChanged",
         "IntegrationRunRequested",
         "ConnectionTested",
+        "AgentChanged",
         "PayPeriodChanged",
         "PayCycleChanged",
         "CompensationDecided",

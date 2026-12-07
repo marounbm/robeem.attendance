@@ -29,8 +29,14 @@ public sealed class AttendanceSeedTests : IDisposable
             ["generic-csv", "generic-webhook", "suprema-biostar", "zkteco"],
             db.AttendanceVendors.Select(p => p.VendorKey).OrderBy(k => k).ToArray());
         Assert.Equal(
-            ["generic-csv", "generic-webhook", "suprema-biostar", "zkteco"],
+            ["generic-csv", "generic-webhook", "suprema-biostar", "zkteco", "zkteco-agent"],
             db.AttendanceConnectorDefinitions.Select(c => c.ConnectorKey).OrderBy(k => k).ToArray());
+
+        // A ZKTeco machine in an office is read by an agent, whose punches arrive in the generic webhook's JSON: the vendor's second connector.
+        var agent = db.AttendanceConnectorDefinitions.Include(c => c.Transports).ThenInclude(t => t.Transport).Include(c => c.Vendor).Single(c => c.ConnectorKey == "zkteco-agent");
+        Assert.Equal(["DeviceSdk"], agent.Transports.Select(t => t.Transport!.TransportKey));
+        Assert.Equal(("zkteco", "generic-webhook", true), (agent.Vendor!.VendorKey, agent.AdapterKey, agent.IsActive));
+        Assert.Equal("zkteco", AgentConnectors.DriverOf(agent.ConnectorKey));
         Assert.Equal(["Database", "DeviceSdk", "FileUpload", "RestApi", "Sftp", "Webhook"], db.AttendanceTransportDefinitions.Select(t => t.TransportKey).AsEnumerable().Order(StringComparer.Ordinal));
         Assert.Equal(["Biometric", "Cloud", "Facial", "Mobile", "OnPrem", "RFID"], db.AttendanceDeviceTypes.Select(t => t.Name).OrderBy(n => n).ToArray());
         Assert.Equal(["Generic CSV", "Suprema BioStar 2 export", "ZKTeco attendance export"], db.AttendancePayloadFormats.Select(f => f.Name).OrderBy(n => n).ToArray());
@@ -112,7 +118,7 @@ public sealed class AttendanceSeedTests : IDisposable
         var zk = check.AttendanceVendors.Single(p => p.VendorKey == "zkteco");
         Assert.Equal(("Renamed", string.Empty), (zk.DisplayName, zk.Manufacturer));
         Assert.Equal(4, check.AttendanceVendors.Count());
-        Assert.Equal(4, check.AttendanceConnectorDefinitions.Count());
+        Assert.Equal(5, check.AttendanceConnectorDefinitions.Count());
 
         // The cleared default stays cleared: the format exists, so it is not linked again.
         Assert.Null(check.AttendanceConnectorDefinitions.Single(c => c.ConnectorKey == "generic-csv").DefaultPayloadFormatId);
@@ -220,7 +226,7 @@ public sealed class AttendanceSeedTests : IDisposable
         using var db = _database.CreateCatalog();
         var active = db.AttendanceConnectorDefinitions.Include(c => c.Vendor).Where(c => c.IsActive).ToList();
 
-        Assert.Equal(["generic-csv", "suprema-biostar", "zkteco"], active.Select(c => c.ConnectorKey).Order());
+        Assert.Equal(["generic-csv", "suprema-biostar", "zkteco", "zkteco-agent"], active.Select(c => c.ConnectorKey).Order());
         Assert.All(active, c => Assert.True(ConnectorUsability.IsUsable(c, c.Vendor!.IsActive, adapters), c.ConnectorKey));
     }
 

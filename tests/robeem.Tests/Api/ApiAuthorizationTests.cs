@@ -560,6 +560,11 @@ public sealed class ApiAuthorizationTests : IAsyncDisposable
         controllers.Remove(typeof(AttendanceWebhookController));
         Assert.NotNull(typeof(AttendanceWebhookController).GetCustomAttribute<AllowAnonymousAttribute>());
 
+        // An office agent is a program on the customer's network: it has no user and proves itself by its token (AgentApiTests).
+        Assert.Contains(typeof(AttendanceAgentController), controllers);
+        controllers.Remove(typeof(AttendanceAgentController));
+        Assert.NotNull(typeof(AttendanceAgentController).GetCustomAttribute<AllowAnonymousAttribute>());
+
         // The catalog is read by other tenants' Apis, services with no user: it is guarded by the catalog service key instead (CatalogRemoteReadTests).
         Assert.Contains(typeof(CatalogController), controllers);
         controllers.Remove(typeof(CatalogController));

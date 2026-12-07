@@ -26,6 +26,7 @@
     (function () {
         var descriptors = @Json.Serialize(Model.Descriptors);
         var saved = @Json.Serialize(Model.Settings);
+        var agents = @Json.Serialize(Model.Agents.Select(a => new { key = a.AgentKey, name = a.Name, active = a.IsActive }));
         var wantedAuth = @Json.Serialize(Model.AuthMethod ?? string.Empty);
         var transport = document.getElementById('@Model.TransportSelectId');
         var auth = document.getElementById('Input_AuthMethod');
@@ -63,13 +64,38 @@
                 var id = 'setting_' + field.key;
                 var label = text('label', field.label + (field.required ? ' *' : ''), 'form-label');
                 label.htmlFor = id;
-                var input = document.createElement('input');
+                var input;
+                if (field.key === 'agentId') {
+                    // The agent of a device-SDK connection is one of the tenant's agents, chosen by name; its key is what is kept.
+                    input = document.createElement('select');
+                    input.className = 'form-select';
+                    var none = document.createElement('option');
+                    none.value = '';
+                    none.textContent = agents.length ? '— Choose an agent —' : '— No agent yet: make one on the Agents screen —';
+                    input.appendChild(none);
+                    var known = false;
+                    agents.forEach(function (agent) {
+                        var option = document.createElement('option');
+                        option.value = agent.key;
+                        option.textContent = agent.name + (agent.active ? '' : ' (switched off)');
+                        input.appendChild(option);
+                        known = known || agent.key === saved[field.key];
+                    });
+                    if (saved[field.key] && !known) {
+                        var unknown = document.createElement('option');
+                        unknown.value = saved[field.key];
+                        unknown.textContent = saved[field.key] + ' (unknown agent)';
+                        input.appendChild(unknown);
+                    }
+                } else {
+                    input = document.createElement('input');
+                    input.autocomplete = 'off';
+                    input.type = field.kind === 'number' ? 'number' : 'text';
+                    if (field.kind === 'number') { input.min = 1; input.max = 65535; }
+                }
                 input.id = id;
                 input.name = 'Input.Settings[' + field.key + ']';
-                input.className = 'form-control';
-                input.autocomplete = 'off';
-                input.type = field.kind === 'number' ? 'number' : 'text';
-                if (field.kind === 'number') { input.min = 1; input.max = 65535; }
+                if (input.tagName === 'INPUT') { input.className = 'form-control'; }
                 input.value = saved[field.key] || '';
                 column.appendChild(label);
                 column.appendChild(input);

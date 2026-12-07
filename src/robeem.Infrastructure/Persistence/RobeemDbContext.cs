@@ -60,6 +60,8 @@ public class RobeemDbContext : DbContext, IRobeemDbContext
 
     public DbSet<AttendanceConnection> AttendanceConnections => Set<AttendanceConnection>();
 
+    public DbSet<AttendanceAgent> AttendanceAgents => Set<AttendanceAgent>();
+
     public DbSet<AttendanceDevice> AttendanceDevices => Set<AttendanceDevice>();
 
     public DbSet<AttendancePolicy> AttendancePolicies => Set<AttendancePolicy>();

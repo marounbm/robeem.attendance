@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The office agent: reads punch machines on the customer's network and pushes their punches to the tenant's Api over outbound
+    HTTPS. It references only the shared contracts (CLAUDE.md §9): it has no database and knows nothing of the server's internals.
+    Kestrel serves only the read-only status page on the loopback address.
+  -->
+  <PropertyGroup>
+    <AssemblyName>robeem.Agent</AssemblyName>
+    <RootNamespace>robeem.Agent</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\robeem.Contracts\robeem.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

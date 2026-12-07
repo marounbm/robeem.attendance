@@ -33,15 +33,15 @@ public sealed class DeviceInput
 
     [StringLength(100)]
     [Display(Name = "Model")]
-    public string Model { get; set; } = string.Empty;
+    public string? Model { get; set; } = string.Empty;
 
     [StringLength(100)]
     [Display(Name = "Software version")]
-    public string SoftwareVersion { get; set; } = string.Empty;
+    public string? SoftwareVersion { get; set; } = string.Empty;
 
     [StringLength(50)]
     [Display(Name = "SDK version")]
-    public string SdkVersion { get; set; } = string.Empty;
+    public string? SdkVersion { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets what the machine puts on each punch: <c>InOut</c> (check-in and check-out only), <c>InOutAndBreak</c> (those and break-out and
@@ -56,4 +56,13 @@ public sealed class DeviceInput
     [StringLength(64)]
     [Display(Name = "Time zone")]
     public string TimeZoneId { get; set; } = "UTC";
+
+    /// <summary>Gets or sets the address of the machine on the office network (a host name or an IP address), for a device reached by an agent.</summary>
+    [StringLength(255)]
+    [Display(Name = "Address of the machine")]
+    public string? Host { get; set; } = string.Empty;
+
+    [Range(1, 65535)]
+    [Display(Name = "Port")]
+    public int? Port { get; set; }
 }

@@ -42,4 +42,27 @@ public sealed class DeviceItem
     public string TimeZoneId { get; init; } = string.Empty;
 
     public DateTime? LastSeenAt { get; init; }
+
+    /// <summary>Gets the address an agent reaches the device at; empty when the device is not reached by an agent.</summary>
+    public string Host { get; init; } = string.Empty;
+
+    public int? Port { get; init; }
+
+    /// <summary>Gets whether the agent could reach the device the last time it tried: <c>Unknown</c>, <c>Connected</c> or <c>Unreachable</c>.</summary>
+    public string ConnectionState { get; init; } = "Unknown";
+
+    /// <summary>Gets why the device could not be reached; empty while it can be.</summary>
+    public string LastError { get; init; } = string.Empty;
+
+    /// <summary>Gets when punches were last taken from the device.</summary>
+    public DateTime? LastExtractionAt { get; init; }
+
+    /// <summary>Gets how many punches the last extraction took.</summary>
+    public int LastExtractionCount { get; init; }
+
+    /// <summary>Gets how many punches have been taken from the device in all.</summary>
+    public long TotalExtractedCount { get; init; }
+
+    /// <summary>Gets the name of the agent that reaches the device; empty when none does.</summary>
+    public string AgentName { get; init; } = string.Empty;
 }

@@ -130,7 +130,7 @@ public sealed class IntegrationsWebTests
     {
         var integrations = new FakeIntegrations();
         integrations.Devices.AddRange([new DeviceItem { Id = 1, IntegrationId = 5 }, new DeviceItem { Id = 2, IntegrationId = 6 }]);
-        var controller = WithTempData(new DevicesController(integrations, new FakeConnections()));
+        var controller = WithTempData(new DevicesController(integrations, new FakeConnections(), new FakeAgentsApiClient()));
 
         var all = Assert.IsType<DevicesIndexViewModel>(Assert.IsType<ViewResult>(await controller.Index(null, CancellationToken.None)).Model);
         var one = Assert.IsType<DevicesIndexViewModel>(Assert.IsType<ViewResult>(await controller.Index(6, CancellationToken.None)).Model);
@@ -144,7 +144,7 @@ public sealed class IntegrationsWebTests
     public async Task SettingADeviceUp_SendsItToTheApi_AndOpensTheDeviceToMapItsEmployees()
     {
         var integrations = new FakeIntegrations { Save = ApiSaveResult.Success(5) };
-        var controller = WithTempData(new DevicesController(integrations, new FakeConnections()));
+        var controller = WithTempData(new DevicesController(integrations, new FakeConnections(), new FakeAgentsApiClient()));
         var input = new DeviceSetupInput { ConnectorKey = "zkteco", Device = new DeviceInput { Name = "Front door" } };
 
         var done = Assert.IsType<RedirectToActionResult>(await controller.Setup(new DeviceSetupViewModel { Input = input }, CancellationToken.None));
@@ -163,7 +163,7 @@ public sealed class IntegrationsWebTests
         {
             Save = ApiSaveResult.Invalid(new Dictionary<string, string> { ["ConnectorKey"] = "No connector.", ["Device.ExternalDeviceId"] = "Taken.", ["Settings[host]"] = "Required." }),
         };
-        var controller = WithTempData(new DevicesController(integrations, new FakeConnections()));
+        var controller = WithTempData(new DevicesController(integrations, new FakeConnections(), new FakeAgentsApiClient()));
 
         var result = Assert.IsType<ViewResult>(await controller.Setup(new DeviceSetupViewModel(), CancellationToken.None));
 
@@ -176,7 +176,7 @@ public sealed class IntegrationsWebTests
     [Fact]
     public async Task TheSetUpPage_StartsFromTheFirstUsableConnector_AndItsVendor()
     {
-        var controller = WithTempData(new DevicesController(new FakeIntegrations(), new FakeConnections()));
+        var controller = WithTempData(new DevicesController(new FakeIntegrations(), new FakeConnections(), new FakeAgentsApiClient()));
 
         var model = Assert.IsType<DeviceSetupViewModel>(Assert.IsType<ViewResult>(await controller.Setup(CancellationToken.None)).Model);
 
@@ -205,7 +205,7 @@ public sealed class IntegrationsWebTests
     public async Task ADeviceAction_ReportsItsOutcome_AndABadFormIsNeverSent()
     {
         var integrations = new FakeIntegrations { Save = ApiSaveResult.Success(1) };
-        var controller = WithTempData(new DevicesController(integrations, new FakeConnections()));
+        var controller = WithTempData(new DevicesController(integrations, new FakeConnections(), new FakeAgentsApiClient()));
 
         var added = Assert.IsType<RedirectToActionResult>(await controller.Create(5, new DeviceFormViewModel { Input = new DeviceInput { Name = "Front door" } }, CancellationToken.None));
         Assert.Equal(("Edit", 1), (added.ActionName, added.RouteValues!["id"]));
@@ -228,7 +228,7 @@ public sealed class IntegrationsWebTests
     public async Task AMapping_IsAddedAndRemovedOnItsDevice_AndAnUnknownDeviceIsNotFound()
     {
         var integrations = new FakeIntegrations { Save = ApiSaveResult.Success(1) };
-        var controller = WithTempData(new DevicesController(integrations, new FakeConnections()));
+        var controller = WithTempData(new DevicesController(integrations, new FakeConnections(), new FakeAgentsApiClient()));
 
         var added = Assert.IsType<RedirectToActionResult>(await controller.AddMapping(5, 2, new MappingInput { ExternalEmployeeId = "21001", EmployeeId = 7 }, CancellationToken.None));
         Assert.Equal(("Edit", 5, 2), (added.ActionName, added.RouteValues!["integrationId"], added.RouteValues["id"]));

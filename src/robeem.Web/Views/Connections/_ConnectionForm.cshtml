@@ -21,7 +21,7 @@
             <div class="form-text">Only what @Model.Integration.ConnectorName supports is offered, and manual file upload.</div>
             <span asp-validation-for="Input.Transport" class="text-danger small"></span>
         </div>
-        <partial name="_ConnectionFields" model="@(new ConnectionFieldsModel { AuthMethod = Model.Input.AuthMethod, Settings = Model.Input.Settings, Descriptors = Model.Descriptors, TransportSelectId = "connection-transport" })" />
+        <partial name="_ConnectionFields" model="@(new ConnectionFieldsModel { AuthMethod = Model.Input.AuthMethod, Settings = Model.Input.Settings, Descriptors = Model.Descriptors, Agents = Model.Agents, TransportSelectId = "connection-transport" })" />
         <div class="col-md-6">
             <label asp-for="Input.SecretRef" class="form-label"></label>
             <input asp-for="Input.SecretRef" class="form-control" autocomplete="off" placeholder="e.g. acme-sftp-key" />

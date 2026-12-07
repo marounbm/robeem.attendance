@@ -5,6 +5,7 @@ How to put a **new version** on the demo server that [`DEPLOYMENT_IIS.md`](DEPLO
 | Item | Value |
 |---|---|
 | Server folder | `C:\inetpub\robeem-attendance-poc` (`api`, `web`, `logs`; this guide adds `releases`) |
+| Live modules (what an update replaces) | Api: `C:\inetpub\robeem-attendance-poc\api`, Web: `C:\inetpub\robeem-attendance-poc\web` |
 | Sites / app pools | `robeem-attendance-poc-api`, `robeem-attendance-poc-web` |
 | URLs | Web `https://preview.robeem.com:8080`, Api `https://preview.robeem.com:9080` |
 | Database / role | `robeem_attendance_poc` / `robeem_attendance_poc_user` (tenant id `poc`, also the prime tenant) |
@@ -94,7 +95,49 @@ $have = Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' `
 $required | Where-Object { $_ -notin $have }        # must print nothing
 ```
 
-If a name is listed, set it as in `DEPLOYMENT_IIS.md` section 5.2 before going on (the Api refuses to start without the catalog and prime-tenant settings).
+If a name is listed, set it before going on: the Api refuses to start without the catalog and prime-tenant settings.
+
+### 3.1 A server installed before the prime tenant (`Tenancy__PrimeTenantId`, `Catalog__*` missing)
+
+The first version on the demo server predates the catalog move to the prime tenant, so the check lists `Tenancy__PrimeTenantId`, `Catalog__PrimeApiBaseUrl` and `Catalog__ServiceKey`. Set them on the **Api pool** (they are not needed on the Web pool). The values are the ones of `DEPLOYMENT_IIS.md` section 5.2 for this one-tenant server:
+
+| Variable | Value | Why |
+|---|---|---|
+| `Tenancy__PrimeTenantId` | `poc` | The server has one tenant, so it is its own prime tenant: it owns the attendance catalog, which lives in its database. |
+| `Catalog__PrimeApiBaseUrl` | `https://preview.robeem.com:9080/` | The Api calls its own `api/catalog` endpoints. The server must resolve this name and trust its certificate (the Web already depends on the same). |
+| `Catalog__ServiceKey` | random, 32 characters or more | Sent by the calling Api and checked by the prime Api. Nothing else needs a copy. |
+
+```powershell
+Import-Module WebAdministration
+$appcmd = "$env:windir\system32\inetsrv\appcmd.exe"
+function Set-PoolEnv([string]$Pool, [string]$Name, [string]$Value) {
+    $section = '-section:system.applicationHost/applicationPools'
+    & $appcmd set config $section "/-[name='$Pool'].environmentVariables.[name='$Name']" /commit:apphost 2>$null | Out-Null   # fails quietly when not set yet
+    & $appcmd set config $section "/+[name='$Pool'].environmentVariables.[name='$Name',value='$Value']" /commit:apphost | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not set $Name on $Pool." }
+}
+
+$api = 'robeem-attendance-poc-api'
+Set-PoolEnv $api 'Tenancy__PrimeTenantId'   'poc'
+Set-PoolEnv $api 'Catalog__PrimeApiBaseUrl' 'https://preview.robeem.com:9080/'
+# A random key. Not `RandomNumberGenerator]::GetBytes(48)`: that static method exists only in PowerShell 7; the server's Windows PowerShell 5.1 has none.
+$bytes = New-Object byte[] 48
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+Set-PoolEnv $api 'Catalog__ServiceKey'      ([Convert]::ToBase64String($bytes))
+Remove-Variable bytes, rng
+
+# The check of step 3 again: it must now print nothing.
+$have = Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' `
+          -Filter "system.applicationHost/applicationPools/add[@name='$api']/environmentVariables/add" | Select-Object -ExpandProperty name
+$required | Where-Object { $_ -notin $have }
+```
+
+- Each `Set-PoolEnv` recycles the Api pool. That is harmless now: the old version is still running and ignores these settings.
+- Running the block again replaces the key, which is harmless too.
+- Values cannot contain a single quote, comma, square bracket or double quote (the `appcmd` syntax); the base64 key does not.
+- **Use mode B (fresh database) in step 5 for this update.** A database from before the catalog move would be changed by the migration `MoveCatalogToPrime`, which cannot be undone and drops any catalog changes made inside the tenant. Mode B rebuilds the schema and the catalog from nothing, and proves that the whole migration chain works on an empty database. Mode A is safe only after this update has been done once.
 
 **Keep `Database__InitializeOnStartup` set to `true` on this server.** The migrations and the seed contributors are idempotent, so the Api may run them at every start. That removes the "turn it on for an upgrade, off afterwards" step. (Changing a pool's environment variable recycles it, which is another reason not to toggle it.)
 
@@ -104,6 +147,80 @@ Two optional switches, off on the server because `appsettings.Development.json` 
 |---|---|
 | `Attendance__DataReset__Enabled` = `true` | *System → Delete all data* (mode C, and a quick reset any time) |
 | `Attendance__TestEmployees__Enabled` = `true` | *System → Load test employees* / *Delete test employees* (CSV in `tests\scenario-data`) |
+
+### 3.2 A separate prime tenant (`prime`) that owns the catalog
+
+3.1 made `poc` its own prime tenant, which is enough to run. To keep the platform catalog (vendors, connectors, transports, device types, payload formats) apart from the company's data, as the developer machines do (`demo`, `acme`, `prime`), create a **second tenant, `prime`**, with its own database, and name it as the prime. Both tenants are then served by the same Api; `poc` reads the catalog by calling the Api's `api/catalog` endpoints, and only the prime tenant can change it (the *Vendors*, *Connectors*, *Transports* and *Device types* screens, which are shown while the prime tenant is the current one).
+
+| Item | Value |
+|---|---|
+| Database | `robeem_attendance_prime` |
+| Login role | `robeem_attendance_prime_user` |
+| Tenant id / name | `prime` / `robeem (prime tenant)` |
+| Tenant index in the settings | `1` (`poc` stays `0`) |
+
+Do it **before** the first start of the new version (steps 4–7), together with mode B. The databases are separate, so each tenant has its own role; the prime database's password is not the `poc` one.
+
+**1. Create the role and the database** (as `postgres`; `\password` asks for the password twice and keeps it out of the shell history):
+
+```powershell
+$psql = 'C:\Program Files\PostgreSQL\17\bin'      # adjust to the installed version
+& "$psql\psql.exe" -h localhost -p 5432 -U postgres
+```
+
+```sql
+CREATE ROLE robeem_attendance_prime_user LOGIN;
+\password robeem_attendance_prime_user
+CREATE DATABASE robeem_attendance_prime OWNER robeem_attendance_prime_user ENCODING 'UTF8';
+\q
+```
+
+Use a strong password without spaces or semicolons. The role owns the database and needs no superuser rights; the Api creates the `HR`, `Attendance` and `Catalog` schemas itself.
+
+**2. Add the tenant to the Api pool and name it the prime.** The password is typed at a prompt (the helper of 3.1 must be defined in this window):
+
+```powershell
+$api = 'robeem-attendance-poc-api'
+$secure = Read-Host 'Password of robeem_attendance_prime_user' -AsSecureString
+$dbPassword = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+
+Set-PoolEnv $api 'Tenancy__Tenants__1__Id'               'prime'
+Set-PoolEnv $api 'Tenancy__Tenants__1__Name'             'robeem (prime tenant)'
+Set-PoolEnv $api 'Tenancy__Tenants__1__ConnectionString' "Host=localhost;Port=5432;Database=robeem_attendance_prime;Username=robeem_attendance_prime_user;Password=$dbPassword"
+Set-PoolEnv $api 'Tenancy__PrimeTenantId'                'prime'     # replaces the 'poc' of 3.1
+Remove-Variable dbPassword, secure
+
+# The default tenant stays poc; Catalog__PrimeApiBaseUrl and Catalog__ServiceKey stay as set in 3.1.
+Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' `
+  -Filter "system.applicationHost/applicationPools/add[@name='$api']/environmentVariables/add" |
+  Where-Object name -like 'Tenancy__*' |
+  Select-Object name, @{ n = 'value'; e = { $_.value -replace 'Password=[^;]*', 'Password=***' } }
+```
+
+The list must show `Tenancy__PrimeTenantId` = `prime` and tenants `0` (`poc`) and `1` (`prime`), each with an id, a name and a connection string.
+
+**3. Start as in step 7.** At startup the Api migrates **both** tenant databases (the prime tenant is also an ordinary tenant), then creates and seeds the catalog in the prime tenant's database only. Check it:
+
+```powershell
+& "$psql\psql.exe" -h localhost -p 5432 -U robeem_attendance_prime_user -W -d robeem_attendance_prime -c "SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('HR','Attendance','Catalog') ORDER BY 1;"
+& "$psql\psql.exe" -h localhost -p 5432 -U robeem_attendance_poc_user  -W -d robeem_attendance_poc  -c "SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('HR','Attendance','Catalog') ORDER BY 1;"
+```
+
+The prime database lists `Attendance`, `Catalog` and `HR`; the `poc` database lists `Attendance` and `HR` and **no** `Catalog`. Then:
+
+```powershell
+Invoke-RestMethod 'https://preview.robeem.com:9080/api/tenants' | Select-Object id, name                 # poc and prime
+Invoke-RestMethod 'https://preview.robeem.com:9080/api/tenants/current' -Headers @{ 'X-Tenant-Id' = 'prime' }   # isPrime = True
+Invoke-RestMethod 'https://preview.robeem.com:9080/api/tenants/current' -Headers @{ 'X-Tenant-Id' = 'poc' }     # isPrime = False
+```
+
+In the Web, choose the tenant in the tenant picker: **`robeem (prime tenant)`** to manage the catalog, **`Robeem Attendance PoC`** for the company's data. The demo's employees, schedules and punches go in `poc`; the prime tenant holds only the catalog.
+
+Notes:
+
+- **Do not change the prime on a database that already holds a catalog.** The catalog lives in the prime tenant's database, so naming a different prime later leaves the old catalog behind and the new one empty (until seeded). Decide it once; for this demo, do it with mode B.
+- The catalog is read over HTTP, so a stopped or failing Api stops catalog reads (ingestion, normalization, forms) in `poc` too. With one Api that is the same process.
+- Back-ups (step 4) and the removal of a tenant follow `DEPLOYMENT_IIS.md` sections 4.3 and 4.4, once for each database.
 
 ---
 
@@ -264,7 +381,7 @@ Start the Api, then the Web, as in step 7. Do not keep a database that a newer r
 ## The short version
 
 1. **Build machine:** `git status` clean, `dotnet test`, `dotnet publish` both projects, delete `appsettings.Development.json`, add `VERSION.txt`, zip, copy to the server. (1)
-2. **Server:** unzip into `releases\<name>`; check the pool settings; back up; stop Web then Api. (2–4)
+2. **Server:** unzip into `releases\<name>`; check the pool settings (an older server needs the three prime-tenant and catalog settings, 3.1); back up; stop Web then Api. (2–4)
 3. **Database:** mode A keep it, **B** drop and create it (default for the demo), C delete the attendance data from the screen afterwards. (5)
 4. **Files:** `robocopy /MIR` each folder from the release. (6)
 5. **Start the Api, wait for `/api/tenants`, start the Web;** check the migration names and the screens. (7)

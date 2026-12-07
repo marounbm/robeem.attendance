@@ -69,7 +69,31 @@ namespace robeem.DataModel
         /// </summary>
         public PunchTypeSupport PunchTypes { get; set; } = PunchTypeSupport.InOut;
 
+        /// <summary>Gets or sets when the device was last reached (by its agent, or by a sync). Null: never.</summary>
         public DateTime? LastSeenAt { get; set; }
+
+        /// <summary>Gets or sets the network address an agent reaches the device at (a host name or an IP address), as seen from the agent's network. Empty for a device that is not reached by an agent.</summary>
+        [MaxLength(255)]
+        public string Host { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the TCP port an agent reaches the device at. Null: the driver's usual port.</summary>
+        public int? Port { get; set; }
+
+        /// <summary>Gets or sets whether the agent could reach the device the last time it tried.</summary>
+        public DeviceConnectionState ConnectionState { get; set; } = DeviceConnectionState.Unknown;
+
+        /// <summary>Gets or sets why the device could not be reached, in words the server chose from a fixed list. Empty while it can be.</summary>
+        [MaxLength(200)]
+        public string LastError { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets when punches were last taken from the device.</summary>
+        public DateTime? LastExtractionAt { get; set; }
+
+        /// <summary>Gets or sets how many punches the last extraction took from the device.</summary>
+        public int LastExtractionCount { get; set; }
+
+        /// <summary>Gets or sets how many punches have been taken from the device in all.</summary>
+        public long TotalExtractedCount { get; set; }
 
         #region not mapped
         [NotMapped]

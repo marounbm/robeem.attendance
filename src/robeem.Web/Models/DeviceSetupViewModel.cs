@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using robeem.Contracts.Attendance;
+using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Web.Models;
 
@@ -26,4 +27,8 @@ public sealed class DeviceSetupViewModel
     /// <summary>Gets or sets the active device types, to choose the device's type from.</summary>
     [BindNever]
     public IReadOnlyList<DeviceTypeOption> DeviceTypes { get; set; } = Array.Empty<DeviceTypeOption>();
+
+    /// <summary>Gets or sets the tenant's office agents, to choose the agent of a new device-SDK connection from.</summary>
+    [BindNever]
+    public IReadOnlyList<AgentItem> Agents { get; set; } = Array.Empty<AgentItem>();
 }

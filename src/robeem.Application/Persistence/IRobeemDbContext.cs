@@ -37,6 +37,8 @@ public interface IRobeemDbContext
 
     DbSet<AttendanceConnection> AttendanceConnections { get; }
 
+    DbSet<AttendanceAgent> AttendanceAgents { get; }
+
     DbSet<AttendanceDevice> AttendanceDevices { get; }
 
     DbSet<AttendancePolicy> AttendancePolicies { get; }

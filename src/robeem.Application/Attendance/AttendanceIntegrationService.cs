@@ -809,6 +809,8 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
         device.SdkVersion = (input.SdkVersion ?? string.Empty).Trim();
         device.PunchTypes = Enum.Parse<PunchTypeSupport>(input.PunchTypes);
         device.TimeZoneId = input.TimeZoneId.Trim();
+        device.Host = (input.Host ?? string.Empty).Trim();
+        device.Port = input.Port;
     }
 
     /// <summary>The connector's own transports first, then manual file upload, which any connector can be given (its files are read by a payload format).</summary>
@@ -954,6 +956,10 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
             .GroupBy(m => m.DeviceId)
             .Select(g => new { DeviceId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.DeviceId, g => g.Count, cancellationToken);
+
+        // The agent that reads a device is the one its connection names.
+        var agentNames = (await _db.AttendanceAgents.AsNoTracking().ToListAsync(cancellationToken)).ToDictionary(a => a.AgentKey, a => a.Name, StringComparer.Ordinal);
+        var agentOf = (await AgentAssignments.LoadAsync(_db, cancellationToken)).ToDictionary(a => a.DeviceId, a => a.AgentKey);
         return devices
             .Select(d => new DeviceItem
             {
@@ -972,6 +978,14 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
                 PunchTypes = d.PunchTypes.ToString(),
                 TimeZoneId = d.TimeZoneId,
                 LastSeenAt = d.LastSeenAt,
+                Host = d.Host,
+                Port = d.Port,
+                ConnectionState = d.ConnectionState.ToString(),
+                LastError = d.LastError,
+                LastExtractionAt = d.LastExtractionAt,
+                LastExtractionCount = d.LastExtractionCount,
+                TotalExtractedCount = d.TotalExtractedCount,
+                AgentName = agentOf.TryGetValue(d.Id, out var agentKey) ? agentNames.GetValueOrDefault(agentKey, string.Empty) : string.Empty,
             })
             .ToList();
     }
@@ -1096,6 +1110,18 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
         if (zone.Length == 0 || zone.Length > 64 || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
         {
             errors[nameof(DeviceInput.TimeZoneId)] = "An IANA time zone is required, such as Asia/Beirut or Europe/London.";
+        }
+
+        // Where the agent finds the machine: a host name or an address, never a URL or a path.
+        var host = (input.Host ?? string.Empty).Trim();
+        if (host.Length > 255 || host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@' or '?' or '#'))
+        {
+            errors[nameof(DeviceInput.Host)] = "A host name or an IP address of the machine on the office network, with no scheme, port or path.";
+        }
+
+        if (input.Port is < 1 or > 65535)
+        {
+            errors[nameof(DeviceInput.Port)] = "A port from 1 to 65535.";
         }
 
         return errors;

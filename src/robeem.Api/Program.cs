@@ -26,6 +26,8 @@ builder.Services.Configure<RawPayloadSanitizerOptions>(builder.Configuration.Get
 builder.Services.Configure<SampleDataOptions>(builder.Configuration.GetSection(SampleDataOptions.SectionName));
 builder.Services.Configure<AttendanceNormalizationOptions>(builder.Configuration.GetSection(AttendanceNormalizationOptions.SectionName));
 builder.Services.Configure<AttendanceSyncOptions>(builder.Configuration.GetSection(AttendanceSyncOptions.SectionName));
+builder.Services.Configure<robeem.Api.Attendance.Agents.AgentPackageOptions>(builder.Configuration.GetSection(robeem.Api.Attendance.Agents.AgentPackageOptions.SectionName));
+builder.Services.AddSingleton<robeem.Api.Attendance.Agents.AgentPackageBuilder>();
 builder.Services.Configure<AttendanceDataResetOptions>(builder.Configuration.GetSection(AttendanceDataResetOptions.SectionName));
 builder.Services.Configure<TestEmployeeOptions>(builder.Configuration.GetSection(TestEmployeeOptions.SectionName));
 builder.Services.Configure<AttendanceLookbackOptions>(builder.Configuration.GetSection(AttendanceLookbackOptions.SectionName));

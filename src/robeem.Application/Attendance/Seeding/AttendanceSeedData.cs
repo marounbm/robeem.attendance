@@ -40,6 +40,15 @@ internal static class AttendanceSeedData
     ];
 
     /// <summary>
+    /// The connectors a vendor has besides the one that carries its key. An office agent reads the machines and pushes their punches in the
+    /// generic webhook's JSON, so the connector is read by that adapter; the agent's driver is the connector key without <see cref="AgentConnectors.KeySuffix"/>.
+    /// </summary>
+    public static readonly SeedConnector[] ExtraConnectors =
+    [
+        new(AgentConnectors.KeyOf("zkteco"), "zkteco", "ZKTeco machine (office agent)", [AttendanceTransport.DeviceSdk], AdapterKey: "generic-webhook"),
+    ];
+
+    /// <summary>
     /// The layouts of the file-based vendors: generic CSV (columns matched by several names, ISO 8601 timestamps),
     /// and the export of the ZKTeco clock's own software (day-first times, only the listed columns stored, CardNo never).
     /// </summary>

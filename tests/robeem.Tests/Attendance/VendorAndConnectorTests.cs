@@ -45,7 +45,7 @@ public sealed class VendorAndConnectorTests : IDisposable
         var list = await Vendors(v => v.ListAsync(CancellationToken.None));
         var acme = list.Single(v => v.VendorKey == "acme");
         Assert.Equal(("Acme, renamed", false, 0), (acme.DisplayName, acme.IsActive, acme.ConnectorCount));
-        Assert.Equal(1, list.Single(v => v.VendorKey == "zkteco").ConnectorCount);
+        Assert.Equal(2, list.Single(v => v.VendorKey == "zkteco").ConnectorCount);
         using var check = _database.CreateContext(TestDatabase.TenantA);
         Assert.Equal(2, check.AttendanceAuditLogs.Count(a => a.TargetType == nameof(AttendanceVendor)));
     }
@@ -61,13 +61,13 @@ public sealed class VendorAndConnectorTests : IDisposable
         Assert.True(api.Succeeded && push.Succeeded);
         var list = await Connectors(c => c.ListAsync(CancellationToken.None));
         var zkteco = list.Where(c => c.VendorId == vendorId).ToDictionary(c => c.ConnectorKey);
-        Assert.Equal(["zkteco", "zkteco-api", "zkteco-push"], zkteco.Keys.Order());
+        Assert.Equal(["zkteco", "zkteco-agent", "zkteco-api", "zkteco-push"], zkteco.Keys.Order());
         Assert.Equal(["RestApi"], zkteco["zkteco-api"].Transports);
         Assert.Equal(["Webhook"], zkteco["zkteco-push"].Transports);
         Assert.Empty(zkteco["zkteco"].Transports);
         Assert.Equal("ZKTeco attendance export", zkteco["zkteco"].DefaultPayloadFormatName);
         Assert.All(zkteco.Values, c => Assert.Equal("ZKTeco", c.VendorName));
-        Assert.Equal(3, (await Vendors(v => v.ListAsync(CancellationToken.None))).Single(v => v.VendorKey == "zkteco").ConnectorCount);
+        Assert.Equal(4, (await Vendors(v => v.ListAsync(CancellationToken.None))).Single(v => v.VendorKey == "zkteco").ConnectorCount);
     }
 
     [Fact]

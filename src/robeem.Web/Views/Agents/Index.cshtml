@@ -1,0 +1,111 @@
+@model AgentsIndexViewModel
+@{
+    ViewData["Title"] = "Agents";
+}
+
+<h1 class="h3 mb-3">Agents</h1>
+
+<p class="text-muted">
+    The punch machines are in your office and robeem is online, so an <b>agent</b> bridges them: a small program installed on a computer
+    in the office. It reads the machines on the office network and sends their punches to robeem over an outbound, encrypted connection;
+    if the internet is down, it keeps the punches and sends them when it is back. Make an agent here, download its package (already
+    configured for this tenant), run <code>install.ps1</code> on the office computer, then add the machines on the
+    <a asp-controller="Devices" asp-action="Setup">Devices</a> screen and choose this agent for them.
+</p>
+
+<partial name="_StatusMessage" />
+
+<div class="card mb-3">
+    @if (Model.Agents.Count == 0)
+    {
+        <div class="card-body text-muted">No agent yet. Make the first one below.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Last seen</th>
+                        <th scope="col">Computer</th>
+                        <th scope="col">Version</th>
+                        <th scope="col" class="text-end">Devices</th>
+                        <th scope="col">Package issued</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var agent in Model.Agents)
+                    {
+                        <tr>
+                            <td>
+                                <form method="post" asp-action="Update" asp-route-id="@agent.Id" class="d-flex gap-2 align-items-center">
+                                    <label class="visually-hidden" for="agent-name-@agent.Id">Name</label>
+                                    <input id="agent-name-@agent.Id" name="Name" value="@agent.Name" class="form-control form-control-sm" required maxlength="255" />
+                                    <input type="hidden" name="IsActive" value="@(agent.IsActive ? "true" : "false")" />
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">Rename</button>
+                                </form>
+                            </td>
+                            <td>
+                                @if (!agent.IsActive)
+                                {
+                                    <span class="badge text-bg-secondary">Switched off</span>
+                                }
+                                else if (agent.Online)
+                                {
+                                    <span class="badge text-bg-success">Online</span>
+                                }
+                                else if (agent.LastSeenAt is null)
+                                {
+                                    <span class="badge text-bg-warning" title="It has not called robeem yet: install it from its package and start it.">Not installed yet</span>
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-danger" title="It has not called robeem for a while: is the office computer on, and online?">Offline</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">@DisplayFormats.DateTimeSeconds(agent.LastSeenAt)</td>
+                            <td>@(agent.MachineName.Length == 0 ? "—" : agent.MachineName)</td>
+                            <td>@(agent.AgentVersion.Length == 0 ? "—" : agent.AgentVersion)</td>
+                            <td class="text-end"><a asp-controller="Devices" asp-action="Index">@agent.DeviceCount</a></td>
+                            <td class="text-nowrap">@DisplayFormats.DateTime(agent.TokenIssuedAt)</td>
+                            <td class="text-end text-nowrap">
+                                <form method="post" asp-action="Package" asp-route-id="@agent.Id" class="d-inline"
+                                      onsubmit="return @(agent.TokenIssuedAt is null ? "true" : "confirm('A new package gives this agent a new token. The agent installed from the earlier package stops working until it is replaced. Continue?')");">
+                                    <button type="submit" class="btn btn-sm btn-primary" disabled="@(!agent.IsActive)">Download agent</button>
+                                </form>
+                                <form method="post" asp-action="Update" asp-route-id="@agent.Id" class="d-inline">
+                                    <input type="hidden" name="Name" value="@agent.Name" />
+                                    <input type="hidden" name="IsActive" value="@(agent.IsActive ? "false" : "true")" />
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">@(agent.IsActive ? "Switch off" : "Switch on")</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<div class="card">
+    <div class="card-header">Make an agent</div>
+    <div class="card-body">
+        <form method="post" asp-action="Create" class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label small mb-0" for="new-agent-name">Name</label>
+                <input id="new-agent-name" name="Name" class="form-control" required maxlength="255" placeholder="e.g. Head office PC" />
+            </div>
+            <div class="col-md-3">
+                <input type="hidden" name="IsActive" value="true" />
+                <button type="submit" class="btn btn-primary">Make</button>
+            </div>
+        </form>
+        <div class="form-text mt-2">
+            The package holds the agent's secret token, shown nowhere else. Keep it private. It runs on Windows; the computer must reach the
+            machines (their IP address and port) and the internet.
+        </div>
+    </div>
+</div>

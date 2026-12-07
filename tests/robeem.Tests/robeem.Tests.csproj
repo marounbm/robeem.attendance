@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\robeem.Infrastructure\robeem.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\robeem.Web\robeem.Web.csproj" />
     <ProjectReference Include="..\..\src\robeem.Api\robeem.Api.csproj" />
+    <ProjectReference Include="..\..\src\robeem.Agent\robeem.Agent.csproj" />
   </ItemGroup>
 
   <ItemGroup>

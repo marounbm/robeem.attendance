@@ -44,6 +44,7 @@ public static class ApiClientServiceCollectionExtensions
         AddClient<IVendorsApiClient, VendorsApiClient>(services);
         AddClient<IConnectorsApiClient, ConnectorsApiClient>(services);
         AddClient<IConnectionsApiClient, ConnectionsApiClient>(services);
+        AddClient<IAgentsApiClient, AgentsApiClient>(services);
         AddClient<IDeviceTypesApiClient, DeviceTypesApiClient>(services);
         AddClient<ITransportsApiClient, TransportsApiClient>(services);
         AddClient<IPayPeriodsApiClient, PayPeriodsApiClient>(services);

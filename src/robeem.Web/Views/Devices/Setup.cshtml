@@ -94,7 +94,7 @@
                 </div>
                 <span asp-validation-for="Input.Transport" class="text-danger small"></span>
             </div>
-            <partial name="_ConnectionFields" model="@(new ConnectionFieldsModel { AuthMethod = Model.Input.AuthMethod, Settings = Model.Input.Settings, Descriptors = Model.Descriptors, TransportSelectId = "setup-transport" })" />
+            <partial name="_ConnectionFields" model="@(new ConnectionFieldsModel { AuthMethod = Model.Input.AuthMethod, Settings = Model.Input.Settings, Descriptors = Model.Descriptors, Agents = Model.Agents, TransportSelectId = "setup-transport" })" />
             <div class="col-md-6">
                 <label asp-for="Input.ConnectionConfigRef" class="form-label"></label>
                 <input asp-for="Input.ConnectionConfigRef" class="form-control" autocomplete="off" placeholder="e.g. acme-clock-api" />
@@ -166,6 +166,18 @@
                 <label asp-for="Input.Device.SdkVersion" class="form-label"></label>
                 <input asp-for="Input.Device.SdkVersion" class="form-control" autocomplete="off" maxlength="50" placeholder="e.g. 6.2.5.5" />
                 <span asp-validation-for="Input.Device.SdkVersion" class="text-danger small"></span>
+            </div>
+            <div class="col-md-8">
+                <label asp-for="Input.Device.Host" class="form-label"></label>
+                <input asp-for="Input.Device.Host" class="form-control" autocomplete="off" maxlength="255" placeholder="e.g. 192.168.1.201" />
+                <div class="form-text">Only for a machine an <a asp-controller="Agents" asp-action="Index">agent</a> reads: its address on the office network, as the agent's computer sees it.</div>
+                <span asp-validation-for="Input.Device.Host" class="text-danger small"></span>
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.Device.Port" class="form-label"></label>
+                <input asp-for="Input.Device.Port" class="form-control" type="number" min="1" max="65535" placeholder="4370" />
+                <div class="form-text">Empty: the usual port (4370 for ZKTeco).</div>
+                <span asp-validation-for="Input.Device.Port" class="text-danger small"></span>
             </div>
             <div class="col-md-12">
                 <label asp-for="Input.Device.PunchTypes" class="form-label"></label>

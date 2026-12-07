@@ -58,7 +58,10 @@
                         <th scope="col">Software</th>
                         <th scope="col">SDK</th>
                         <th scope="col" class="text-end">Mappings</th>
-                        <th scope="col">Last seen</th>
+                        <th scope="col">Read by</th>
+                        <th scope="col">Machine</th>
+                        <th scope="col">Last extraction</th>
+                        <th scope="col" class="text-end" title="Punches taken from the machine by the last extraction, and in all">Punches (last / total)</th>
                         <th scope="col"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
@@ -77,7 +80,41 @@
                             <td>@(device.SoftwareVersion.Length == 0 ? "—" : device.SoftwareVersion)</td>
                             <td>@(device.SdkVersion.Length == 0 ? "—" : device.SdkVersion)</td>
                             <td class="text-end">@device.MappingCount</td>
-                            <td class="text-nowrap">@DisplayFormats.DateTime(device.LastSeenAt)</td>
+                            <td class="text-nowrap">
+                                @if (device.AgentName.Length > 0)
+                                {
+                                    <a asp-controller="Agents" asp-action="Index">@device.AgentName</a>
+                                    <div class="small text-muted">@(device.Host.Length == 0 ? "no address yet" : device.Port is { } port ? $"{device.Host}:{port}" : device.Host)</div>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">
+                                @if (device.AgentName.Length == 0)
+                                {
+                                    <span class="text-muted" title="@(device.LastSeenAt is null ? "Not read by an agent" : $"Last seen {DisplayFormats.DateTimeSeconds(device.LastSeenAt)}")">—</span>
+                                }
+                                else if (device.ConnectionState == "Connected")
+                                {
+                                    <span class="badge text-bg-success" title="Last reached @DisplayFormats.DateTimeSeconds(device.LastSeenAt)">Connected</span>
+                                }
+                                else if (device.ConnectionState == "Unreachable")
+                                {
+                                    <span class="badge text-bg-danger" title="@device.LastError">Unreachable</span>
+                                    @if (device.LastError.Length > 0)
+                                    {
+                                        <div class="small text-muted">@device.LastError</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-secondary" title="No agent has reported on this machine yet">Not reported</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">@(device.LastExtractionAt is null ? "never" : DisplayFormats.DateTimeSeconds(device.LastExtractionAt))</td>
+                            <td class="text-end text-nowrap">@(device.LastExtractionAt is null ? "—" : $"{device.LastExtractionCount:N0} / {device.TotalExtractedCount:N0}")</td>
                             <td class="text-end">
                                 <a class="btn btn-sm btn-outline-secondary" asp-action="Edit" asp-route-integrationId="@device.IntegrationId" asp-route-id="@device.Id">Edit</a>
                             </td>

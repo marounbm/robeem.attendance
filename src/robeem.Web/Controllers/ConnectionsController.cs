@@ -13,11 +13,13 @@ public sealed class ConnectionsController : Controller
 {
     private readonly IConnectionsApiClient _connections;
     private readonly IIntegrationsApiClient _integrations;
+    private readonly IAgentsApiClient _agents;
 
-    public ConnectionsController(IConnectionsApiClient connections, IIntegrationsApiClient integrations)
+    public ConnectionsController(IConnectionsApiClient connections, IIntegrationsApiClient integrations, IAgentsApiClient agents)
     {
         _connections = connections;
         _integrations = integrations;
+        _agents = agents;
     }
 
     [HttpGet]
@@ -152,6 +154,7 @@ public sealed class ConnectionsController : Controller
         var connectors = await _integrations.ListConnectorsAsync(cancellationToken);
         model.Transports = connectors.FirstOrDefault(c => c.Key == model.Integration.ConnectorKey)?.SupportedTransports ?? [];
         model.Descriptors = await _connections.ListDescriptorsAsync(cancellationToken);
+        model.Agents = await _agents.ListAsync(cancellationToken);
     }
 
     private void AddErrors(ApiSaveResult result)

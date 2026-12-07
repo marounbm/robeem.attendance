@@ -11,6 +11,9 @@ public sealed class AttendanceDeviceConfiguration : IEntityTypeConfiguration<Att
         // What the machine puts on each punch; check-in and check-out only unless said otherwise, which is how every device was read before it was a setting.
         builder.Property(d => d.PunchTypes).HasConversion<string>().HasMaxLength(16).HasDefaultValue(PunchTypeSupport.InOut);
 
+        // Whether its agent could reach it the last time; stored by name like every enum.
+        builder.Property(d => d.ConnectionState).HasConversion<string>().HasMaxLength(16).HasDefaultValue(DeviceConnectionState.Unknown);
+
         // The device type is a catalog row of the prime tenant, referred to by name: there is no foreign key across databases.
         builder.HasIndex(d => d.DeviceTypeName);
 

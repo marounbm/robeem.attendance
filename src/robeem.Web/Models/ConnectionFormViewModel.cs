@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using robeem.Contracts.Attendance;
+using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Web.Models;
 
@@ -21,4 +22,8 @@ public sealed class ConnectionFormViewModel
     /// <summary>Gets or sets what each transport declares: the settings and authentication its form shows.</summary>
     [BindNever]
     public IReadOnlyList<TransportDescriptorItem> Descriptors { get; set; } = Array.Empty<TransportDescriptorItem>();
+
+    /// <summary>Gets or sets the tenant's office agents, to choose the agent of a device-SDK connection from.</summary>
+    [BindNever]
+    public IReadOnlyList<AgentItem> Agents { get; set; } = Array.Empty<AgentItem>();
 }

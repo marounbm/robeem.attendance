@@ -148,5 +148,31 @@ public sealed class CatalogSeedContributor : ICatalogSeedContributor
                 connector.DefaultPayloadFormat = format;
             }
         }
+
+        // Further connectors of a vendor; added when missing, never changed after.
+        foreach (var seed in AttendanceSeedData.ExtraConnectors)
+        {
+            if (connectors.ContainsKey(seed.Key) || !vendors.TryGetValue(seed.VendorKey, out var vendor))
+            {
+                continue;
+            }
+
+            var connector = new AttendanceConnectorDefinition
+            {
+                Vendor = vendor,
+                ConnectorKey = seed.Key,
+                DisplayName = seed.DisplayName,
+                AdapterKey = seed.AdapterKey,
+                SupportsIncrementalSync = false,
+                IsActive = vendor.IsActive,
+            };
+            foreach (var transport in seed.Transports)
+            {
+                connector.Transports.Add(new AttendanceConnectorTransport { Transport = transports[transport.ToString()] });
+            }
+
+            db.AttendanceConnectorDefinitions.Add(connector);
+            connectors[seed.Key] = connector;
+        }
     }
 }

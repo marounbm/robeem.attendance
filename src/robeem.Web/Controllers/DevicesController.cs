@@ -14,11 +14,13 @@ public sealed class DevicesController : Controller
 {
     private readonly IIntegrationsApiClient _integrations;
     private readonly IConnectionsApiClient _connections;
+    private readonly IAgentsApiClient _agents;
 
-    public DevicesController(IIntegrationsApiClient integrations, IConnectionsApiClient connections)
+    public DevicesController(IIntegrationsApiClient integrations, IConnectionsApiClient connections, IAgentsApiClient agents)
     {
         _integrations = integrations;
         _connections = connections;
+        _agents = agents;
     }
 
     [HttpGet]
@@ -130,6 +132,8 @@ public sealed class DevicesController : Controller
                 SdkVersion = device.SdkVersion,
                 PunchTypes = device.PunchTypes,
                 TimeZoneId = device.TimeZoneId,
+                Host = device.Host,
+                Port = device.Port,
             },
         };
         await FillAsync(model, device, cancellationToken);
@@ -202,6 +206,7 @@ public sealed class DevicesController : Controller
         model.Connectors = await _integrations.ListConnectorsAsync(cancellationToken);
         model.Descriptors = await _connections.ListDescriptorsAsync(cancellationToken);
         model.DeviceTypes = await _integrations.ListDeviceTypeOptionsAsync(cancellationToken);
+        model.Agents = await _agents.ListAsync(cancellationToken);
 
         // The connections a device can be reached through are those of the integration the Api would put it in: the connector's first active one.
         var integrations = await _integrations.ListAsync(cancellationToken);

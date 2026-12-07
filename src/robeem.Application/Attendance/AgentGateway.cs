@@ -1,0 +1,189 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using robeem.Application.Persistence;
+using robeem.Contracts.Attendance;
+using robeem.Contracts.Attendance.Agent;
+using robeem.DataModel;
+
+namespace robeem.Application.Attendance;
+
+public sealed class AgentGateway : IAgentGateway
+{
+    private readonly IRobeemDbContext _db;
+    private readonly IIngestionService _ingestion;
+    private readonly TimeProvider _clock;
+
+    public AgentGateway(IRobeemDbContext db, IIngestionService ingestion, TimeProvider clock)
+    {
+        _db = db;
+        _ingestion = ingestion;
+        _clock = clock;
+    }
+
+    public async Task<AgentIdentity?> AuthenticateAsync(string? token, CancellationToken cancellationToken)
+    {
+        var key = AgentTokens.KeyOf(token);
+        var agent = key is null
+            ? null
+            : await _db.AttendanceAgents.AsNoTracking().SingleOrDefaultAsync(a => a.AgentKey == key, cancellationToken);
+
+        // The token is always compared, whatever else is wrong, so the answer takes as long and says no more.
+        var proven = AgentTokens.Matches(agent?.TokenHash, token ?? string.Empty);
+        return agent is { IsActive: true } && proven ? new AgentIdentity(agent.Id, agent.AgentKey, agent.Name) : null;
+    }
+
+    public async Task<AgentConfigResponse> GetConfigAsync(AgentIdentity agent, string? remoteAddress, CancellationToken cancellationToken)
+    {
+        await TouchAsync(agent, remoteAddress, null, null, cancellationToken);
+        var devices = (await AgentAssignments.LoadAsync(_db, cancellationToken))
+            .Where(a => a.AgentKey == agent.AgentKey)
+            .Select(a => new AgentDeviceAssignment
+            {
+                DeviceId = a.DeviceId,
+                ExternalDeviceId = a.ExternalDeviceId,
+                Name = a.Name,
+                DriverKey = AgentConnectors.DriverOf(a.ConnectorKey) ?? string.Empty,
+                Host = a.Host,
+                Port = a.Port,
+                TimeZoneId = a.TimeZoneId,
+            })
+            .Where(a => a.DriverKey.Length > 0 && a.Host.Length > 0)
+            .ToList();
+
+        return new AgentConfigResponse
+        {
+            PollIntervalSeconds = AgentDefaults.PollIntervalSeconds,
+            HeartbeatIntervalSeconds = AgentDefaults.HeartbeatIntervalSeconds,
+            MaxPunchesPerRequest = AgentProtocol.MaxPunchesPerRequest,
+            Devices = devices,
+        };
+    }
+
+    public async Task RecordHeartbeatAsync(AgentIdentity agent, AgentHeartbeatRequest request, string? remoteAddress, CancellationToken cancellationToken)
+    {
+        await TouchAsync(agent, remoteAddress, request.AgentVersion, request.MachineName, cancellationToken, save: false);
+
+        // Only what the agent's own devices are told: a device of another agent, or of none, is not touched.
+        var owned = (await AgentAssignments.LoadAsync(_db, cancellationToken)).Where(a => a.AgentKey == agent.AgentKey).Select(a => a.DeviceId).ToHashSet();
+        var reported = (request.Devices ?? []).Where(s => owned.Contains(s.DeviceId)).GroupBy(s => s.DeviceId).ToDictionary(g => g.Key, g => g.Last());
+        if (reported.Count > 0)
+        {
+            var now = _clock.GetLocalNow().DateTime;
+            var devices = await _db.AttendanceDevices.Where(d => reported.Keys.Contains(d.Id)).ToListAsync(cancellationToken);
+            foreach (var device in devices)
+            {
+                var status = reported[device.Id];
+                if (string.Equals(status.State, AgentProtocol.Connected, StringComparison.OrdinalIgnoreCase))
+                {
+                    device.ConnectionState = DeviceConnectionState.Connected;
+                    device.LastError = string.Empty;
+                    device.LastSeenAt = now;
+                    if (!string.IsNullOrWhiteSpace(status.Firmware))
+                    {
+                        device.SoftwareVersion = Truncate(status.Firmware.Trim(), 100);
+                    }
+                }
+                else
+                {
+                    device.ConnectionState = DeviceConnectionState.Unreachable;
+                    device.LastError = ErrorText(status.ErrorCode);
+                }
+            }
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<AgentPunchReceipt> ReceivePunchesAsync(AgentIdentity agent, AgentPunchBatch batch, string? remoteAddress, CancellationToken cancellationToken)
+    {
+        await TouchAsync(agent, remoteAddress, null, null, cancellationToken);
+        var assignment = (await AgentAssignments.LoadAsync(_db, cancellationToken))
+            .FirstOrDefault(a => a.AgentKey == agent.AgentKey && a.DeviceId == batch.DeviceId);
+        if (assignment is null)
+        {
+            return new AgentPunchReceipt(AgentPunchOutcome.UnknownDevice);
+        }
+
+        var punches = batch.Punches ?? [];
+        if (punches.Count > AgentProtocol.MaxPunchesPerRequest)
+        {
+            return new AgentPunchReceipt(AgentPunchOutcome.Rejected, Message: $"At most {AgentProtocol.MaxPunchesPerRequest} punches can be sent in one request.");
+        }
+
+        if (punches.Count == 0)
+        {
+            return new AgentPunchReceipt(AgentPunchOutcome.Accepted, new AttendanceIngestionResult { Status = nameof(AttendanceBatchStatus.Succeeded) });
+        }
+
+        // The agent's punches are read as the generic webhook's events: the same allowlisted fields, the same raw storage, the same batch.
+        var events = punches.Select(p => new Dictionary<string, string?>
+        {
+            ["transactionId"] = p.TransactionId,
+            ["employeeId"] = p.EmployeeId,
+            ["deviceId"] = assignment.ExternalDeviceId,
+            ["timestamp"] = p.Timestamp,
+            ["type"] = p.Type,
+        });
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { events }), cancellationToken);
+            var result = await _ingestion.IngestWebhookPayloadAsync(assignment.IntegrationId, assignment.ConnectionId, path, cancellationToken);
+            if (result is null || result.Status == nameof(AttendanceBatchStatus.Failed))
+            {
+                return new AgentPunchReceipt(AgentPunchOutcome.Rejected, result, result?.ErrorSummary);
+            }
+
+            // What was taken from the machine, and when; only after the punches are stored. The integration is healthy: its agent just delivered.
+            var now = _clock.GetLocalNow().DateTime;
+            var device = await _db.AttendanceDevices.SingleAsync(d => d.Id == assignment.DeviceId, cancellationToken);
+            device.LastExtractionAt = now;
+            device.LastExtractionCount = punches.Count;
+            device.TotalExtractedCount += punches.Count;
+            device.LastSeenAt = now;
+            device.ConnectionState = DeviceConnectionState.Connected;
+            device.LastError = string.Empty;
+            var integration = await _db.AttendanceIntegrations.SingleAsync(i => i.Id == assignment.IntegrationId, cancellationToken);
+            integration.LastSuccessfulSyncAt = now;
+            integration.HealthStatus = AttendanceIntegrationHealth.Healthy;
+            await _db.SaveChangesAsync(cancellationToken);
+            return new AgentPunchReceipt(AgentPunchOutcome.Accepted, result);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static string ErrorText(string? code) => code switch
+    {
+        "Refused" => "The machine refused the connection.",
+        "Timeout" => "The machine did not answer in time.",
+        "Unauthorized" => "The machine did not accept the communication key.",
+        "Protocol" => "The machine's answer could not be read.",
+        _ => "The machine could not be read.",
+    };
+
+    private static string Truncate(string text, int length) => text.Length <= length ? text : text[..length];
+
+    private async Task TouchAsync(AgentIdentity identity, string? remoteAddress, string? version, string? machineName, CancellationToken cancellationToken, bool save = true)
+    {
+        var agent = await _db.AttendanceAgents.SingleAsync(a => a.Id == identity.Id, cancellationToken);
+        agent.LastSeenAt = _clock.GetLocalNow().DateTime;
+        agent.LastRemoteAddress = Truncate(remoteAddress ?? string.Empty, 64);
+        if (!string.IsNullOrWhiteSpace(version))
+        {
+            agent.AgentVersion = Truncate(version.Trim(), 50);
+        }
+
+        if (!string.IsNullOrWhiteSpace(machineName))
+        {
+            agent.MachineName = Truncate(machineName.Trim(), 100);
+        }
+
+        if (save)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+}

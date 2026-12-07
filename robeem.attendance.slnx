@@ -10,6 +10,7 @@
     <File Path="PAYROLL_WORKFLOW.md" />
     <File Path="TEST_COVERAGE.md" />
     <File Path="ZKTECO_XLS_IMPORT_SETUP.md" />
+    <File Path="AGENT_SETUP.md" />
   </Folder>
   <Folder Name="/Docs/Plans/">
     <File Path="PROMPT_PLAN.md" />
@@ -40,6 +41,7 @@
     <File Path="ATTENDANCE_ZKTECO_XLS_NOTES.md" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/robeem.Agent/robeem.Agent.csproj" />
     <Project Path="src/robeem.Analyzers/robeem.Analyzers.csproj" />
     <Project Path="src/robeem.Api/robeem.Api.csproj" />
     <Project Path="src/robeem.Application/robeem.Application.csproj" />

@@ -255,6 +255,30 @@ public sealed class AttendanceConnectionService : IAttendanceConnectionService
         }
     }
 
+    private async Task<(bool Succeeded, string Message)> TestAgentAsync(AttendanceConnection connection, CancellationToken cancellationToken)
+    {
+        var key = ConnectionSettingsValidator.Parse(connection.Settings).GetValueOrDefault(AgentAssignments.AgentIdSetting, string.Empty).Trim();
+        var agent = await _db.AttendanceAgents.AsNoTracking().SingleOrDefaultAsync(a => a.AgentKey == key, cancellationToken);
+        if (agent is null)
+        {
+            return Fail("No agent has this id. Create the agent on the Agents screen first.");
+        }
+
+        if (!agent.IsActive)
+        {
+            return Fail($"Agent '{agent.Name}' is switched off.");
+        }
+
+        if (agent.LastSeenAt is not { } seen)
+        {
+            return Fail($"Agent '{agent.Name}' has not called the server yet. Install it from its package and start it.");
+        }
+
+        return AttendanceAgentService.IsOnline(agent, _clock.GetLocalNow().DateTime)
+            ? (true, $"Agent '{agent.Name}' is online (last seen {seen:yyyy-MM-dd HH:mm:ss}).")
+            : Fail($"Agent '{agent.Name}' is not answering. It was last seen {seen:yyyy-MM-dd HH:mm:ss}.");
+    }
+
     private async Task<(bool Succeeded, string Message)> RunTestAsync(AttendanceConnection connection, CancellationToken cancellationToken)
     {
         var input = new ConnectionInput
@@ -274,6 +298,12 @@ public sealed class AttendanceConnectionService : IAttendanceConnectionService
         if (connection.Transport == AttendanceTransport.FileUpload)
         {
             return (true, "Nothing to test: people upload the files.");
+        }
+
+        // An agent proves itself by its own token, which is not a secret of the store: the test asks whether it has called lately.
+        if (connection.Transport == AttendanceTransport.DeviceSdk)
+        {
+            return await TestAgentAsync(connection, cancellationToken);
         }
 
         var secret = connection.AuthMethod == ConnectionAuthMethod.None ? null : await _secrets.GetSecretAsync(connection.SecretRef, cancellationToken);
