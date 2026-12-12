@@ -71,6 +71,9 @@ public static class DisplayFormats
     /// <summary>Writes an instant in UTC, e.g. <c>2026-10-05 14:03 UTC</c>.</summary>
     public static string Instant(DateTimeOffset instant) => instant.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
 
+    /// <summary>Writes an instant as the local wall-clock time of this server, with seconds, e.g. <c>2026-10-05 14:03:20</c>; a dash when there is none.</summary>
+    public static string InstantLocalSeconds(DateTimeOffset? instant) => instant?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "—";
+
     /// <summary>Splits a name such as <c>PendingCorrection</c> into words: <c>Pending correction</c>.</summary>
     public static string Words(string? name)
     {

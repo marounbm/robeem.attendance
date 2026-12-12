@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using robeem.Application.Attendance;
 using robeem.Contracts.Attendance.Agent;
@@ -328,6 +329,81 @@ public sealed class AgentGatewayTests : IDisposable
         Assert.Equal(("192.168.1.201", 4370, "Unknown"), (devices.Single(d => d.Id == _frontDoorId).Host, devices.Single(d => d.Id == _frontDoorId).Port, devices.Single(d => d.Id == _frontDoorId).ConnectionState));
     }
 
+    [Fact]
+    public async Task SyncNow_NeedsAnOnlineAgent_WaitsForItsReport_AndOnlyOneAtATime()
+    {
+        var agentId = AgentId("Office PC");
+
+        // Never seen: it cannot hear the request.
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            var refused = await Agents(db).RequestSyncAsync(agentId, CancellationToken.None);
+            Assert.Equal(AgentSyncOutcome.Refused, refused.Outcome);
+            Assert.Contains("not online", refused.Message, StringComparison.Ordinal);
+        }
+
+        var agent = (await AuthenticateAsync(MainToken))!;
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Null((await Gateway(db).GetConfigAsync(agent, null, CancellationToken.None)).SyncRequest);
+        }
+
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal(AgentSyncOutcome.Requested, (await Agents(db).RequestSyncAsync(agentId, CancellationToken.None)).Outcome);
+        }
+
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            var again = await Agents(db).RequestSyncAsync(agentId, CancellationToken.None);
+            Assert.Equal(AgentSyncOutcome.Refused, again.Outcome);
+            Assert.Contains("already waiting", again.Message, StringComparison.Ordinal);
+            Assert.True((await Agents(db).GetAsync(agentId, CancellationToken.None))!.SyncPending);
+        }
+
+        // The request rides on the configuration the agent asks for; the agent reports it done with its heartbeat.
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            var request = (await Gateway(db).GetConfigAsync(agent, null, CancellationToken.None)).SyncRequest!;
+            Assert.Equal(1, request.Id);
+            Assert.Equal("employee:7", request.RequestedBy);
+            await Gateway(db).RecordHeartbeatAsync(
+                agent,
+                new AgentHeartbeatRequest { Platform = "linux-arm64", NextExtractionAt = DateTimeOffset.UtcNow.AddMinutes(1), SyncReport = new AgentSyncReport { RequestId = 1, CompletedAt = DateTimeOffset.Now, Summary = "Looked at 1 machine." } },
+                null,
+                CancellationToken.None);
+        }
+
+        using var check = _database.CreateContext(TestDatabase.TenantA);
+        var item = (await Agents(check).GetAsync(agentId, CancellationToken.None))!;
+        Assert.False(item.SyncPending);
+        Assert.Equal(("Looked at 1 machine.", "linux-arm64"), (item.LastSyncSummary, item.Platform));
+        Assert.NotNull(item.NextExtractionAt);
+        Assert.Null((await Gateway(check).GetConfigAsync(agent, null, CancellationToken.None)).SyncRequest);
+        Assert.Equal(2, check.AttendanceAuditLogs.Where(a => a.Action == AttendanceAuditActions.AgentChanged).AsEnumerable().Count(a => a.Details!.Contains("Sync now", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AReportForAnOlderRequest_OrARepeat_ChangesNothing_AndASwitchedOffAgentCannotBeAsked()
+    {
+        var agentId = AgentId("Office PC");
+        var agent = (await AuthenticateAsync(MainToken))!;
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            await Gateway(db).GetConfigAsync(agent, null, CancellationToken.None);
+            await Agents(db).RequestSyncAsync(agentId, CancellationToken.None);
+            await Gateway(db).RecordHeartbeatAsync(agent, new AgentHeartbeatRequest { SyncReport = new AgentSyncReport { RequestId = 5, CompletedAt = DateTimeOffset.Now, Summary = "wrong request" } }, null, CancellationToken.None);
+        }
+
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.True((await Agents(db).GetAsync(agentId, CancellationToken.None))!.SyncPending);
+            await Agents(db).UpdateAsync(agentId, new AgentInput { Name = "Office PC", IsActive = false }, CancellationToken.None);
+            Assert.Equal(AgentSyncOutcome.Refused, (await Agents(db).RequestSyncAsync(agentId, CancellationToken.None)).Outcome);
+            Assert.Equal(AgentSyncOutcome.NotFound, (await Agents(db).RequestSyncAsync(9999, CancellationToken.None)).Outcome);
+        }
+    }
+
     private static AgentPunchBatch Batch(int deviceId, int count) => new()
     {
         DeviceId = deviceId,
@@ -338,13 +414,15 @@ public sealed class AgentGatewayTests : IDisposable
     };
 
     private AttendanceAgentService Agents(RobeemDbContext db) =>
-        new(db, new AttendanceAuditTrail(db, new TestUser(7), TimeProvider.System), TimeProvider.System);
+        new(db, new AttendanceAuditTrail(db, new TestUser(7), TimeProvider.System), new TestUser(7), TimeProvider.System, NullLogger<AttendanceAgentService>.Instance);
 
     private AgentGateway Gateway(RobeemDbContext db) =>
         new(
             db,
             new IngestionService(db, _database.CreateCatalogReader(), new RawPayloadSanitizer(Options.Create(new RawPayloadSanitizerOptions())), _adapters),
-            TimeProvider.System);
+            TimeProvider.System,
+            new AttendanceAuditTrail(db, new TestUser(7), TimeProvider.System),
+            NullLogger<AgentGateway>.Instance);
 
     private async Task<AgentIdentity?> AuthenticateAsync(string? token)
     {

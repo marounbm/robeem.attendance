@@ -1,7 +1,7 @@
 namespace robeem.Agent;
 
 /// <summary>
-/// What the downloaded package configures (<c>agent.json</c>, section <c>Agent</c>): which server and tenant to call, and who this agent is.
+/// What the downloaded package configures (<c>agent.bin</c>, section <c>Agent</c>): which server and tenant to call, and who this agent is.
 /// </summary>
 public sealed class AgentOptions
 {
@@ -19,7 +19,7 @@ public sealed class AgentOptions
 
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the folder for the agent's queue, state and cached configuration. Empty: <c>%ProgramData%\Robeem Agent</c>.</summary>
+    /// <summary>Gets or sets the folder for the agent's queue, state and cached configuration. Empty: <see cref="DefaultDataFolder"/>.</summary>
     public string DataFolder { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the port of the status page, served on the loopback address only.</summary>
@@ -33,6 +33,20 @@ public sealed class AgentOptions
 
     /// <summary>Gets or sets how long a file in a watched folder must have been left alone before it is sent, so that one still being written is not.</summary>
     public int FolderSettleSeconds { get; set; } = 5;
+
+    /// <summary>The folder the agent keeps its queue, state and logs in when none is configured: <c>%ProgramData%\robeem Agent</c> on Windows.</summary>
+    public static string DefaultDataFolder()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            return "/Library/Application Support/robeem Agent";
+        }
+
+        // Linux and other Unix: a service's state lives under /var/lib. Windows: ProgramData.
+        return OperatingSystem.IsWindows()
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "robeem Agent")
+            : "/var/lib/robeem-agent";
+    }
 
     /// <summary>The problems with the configuration, empty when it can be used.</summary>
     public IReadOnlyList<string> Validate()
@@ -62,8 +76,5 @@ public sealed class AgentOptions
     }
 
     /// <summary>The folder state is kept in.</summary>
-    public string ResolveDataFolder() =>
-        string.IsNullOrWhiteSpace(DataFolder)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Robeem Agent")
-            : DataFolder;
+    public string ResolveDataFolder() => string.IsNullOrWhiteSpace(DataFolder) ? DefaultDataFolder() : DataFolder;
 }

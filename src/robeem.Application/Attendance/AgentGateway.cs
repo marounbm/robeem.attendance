@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using robeem.Application.Persistence;
 using robeem.Contracts.Attendance;
 using robeem.Contracts.Attendance.Agent;
@@ -12,12 +13,16 @@ public sealed class AgentGateway : IAgentGateway
     private readonly IRobeemDbContext _db;
     private readonly IIngestionService _ingestion;
     private readonly TimeProvider _clock;
+    private readonly IAttendanceAuditTrail _audit;
+    private readonly ILogger<AgentGateway> _logger;
 
-    public AgentGateway(IRobeemDbContext db, IIngestionService ingestion, TimeProvider clock)
+    public AgentGateway(IRobeemDbContext db, IIngestionService ingestion, TimeProvider clock, IAttendanceAuditTrail audit, ILogger<AgentGateway> logger)
     {
         _db = db;
         _ingestion = ingestion;
         _clock = clock;
+        _audit = audit;
+        _logger = logger;
     }
 
     public async Task<AgentIdentity?> AuthenticateAsync(string? token, CancellationToken cancellationToken)
@@ -35,6 +40,10 @@ public sealed class AgentGateway : IAgentGateway
     public async Task<AgentConfigResponse> GetConfigAsync(AgentIdentity agent, string? remoteAddress, CancellationToken cancellationToken)
     {
         await TouchAsync(agent, remoteAddress, null, null, cancellationToken);
+        var sync = await _db.AttendanceAgents.AsNoTracking()
+            .Where(a => a.Id == agent.Id && a.SyncRequestId > a.SyncCompletedId)
+            .Select(a => new { a.SyncRequestId, a.SyncRequestedAt, a.SyncRequestedBy })
+            .SingleOrDefaultAsync(cancellationToken);
         var devices = (await AgentAssignments.LoadAsync(_db, cancellationToken))
             .Where(a => a.AgentKey == agent.AgentKey)
             .Select(a => new AgentDeviceAssignment
@@ -56,12 +65,21 @@ public sealed class AgentGateway : IAgentGateway
             HeartbeatIntervalSeconds = AgentDefaults.HeartbeatIntervalSeconds,
             MaxPunchesPerRequest = AgentProtocol.MaxPunchesPerRequest,
             Devices = devices,
+            SyncRequest = sync is null
+                ? null
+                : new AgentSyncRequest
+                {
+                    Id = sync.SyncRequestId,
+                    RequestedAt = sync.SyncRequestedAt is { } at ? new DateTimeOffset(at, _clock.GetLocalNow().Offset) : default,
+                    RequestedBy = sync.SyncRequestedBy,
+                },
         };
     }
 
     public async Task RecordHeartbeatAsync(AgentIdentity agent, AgentHeartbeatRequest request, string? remoteAddress, CancellationToken cancellationToken)
     {
         await TouchAsync(agent, remoteAddress, request.AgentVersion, request.MachineName, cancellationToken, save: false);
+        await RecordAgentDetailsAsync(agent, request, cancellationToken);
 
         // Only what the agent's own devices are told: a device of another agent, or of none, is not touched.
         var owned = (await AgentAssignments.LoadAsync(_db, cancellationToken)).Where(a => a.AgentKey == agent.AgentKey).Select(a => a.DeviceId).ToHashSet();
@@ -225,6 +243,29 @@ public sealed class AgentGateway : IAgentGateway
         if (save)
         {
             await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    // What the agent says about itself: where it runs, when it reads next, and what it did about a Sync now. TouchAsync has loaded the row.
+    private async Task RecordAgentDetailsAsync(AgentIdentity identity, AgentHeartbeatRequest request, CancellationToken cancellationToken)
+    {
+        var agent = await _db.AttendanceAgents.SingleAsync(a => a.Id == identity.Id, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(request.Platform))
+        {
+            agent.Platform = Truncate(request.Platform.Trim(), 30);
+        }
+
+        agent.NextExtractionAt = request.NextExtractionAt;
+
+        // Only the request that is waiting is completed, and only once: a report for an older one, or a repeat, changes nothing.
+        if (request.SyncReport is { } report && report.RequestId == agent.SyncRequestId && agent.SyncCompletedId < agent.SyncRequestId)
+        {
+            var summary = Truncate((report.Summary ?? string.Empty).Trim(), 500);
+            agent.SyncCompletedId = report.RequestId;
+            agent.SyncCompletedAt = _clock.GetLocalNow().DateTime;
+            agent.SyncSummary = summary;
+            _audit.Record(AttendanceAuditActions.AgentChanged, nameof(AttendanceAgent), agent.Id, $"Sync now {report.RequestId} finished for agent '{agent.Name}': {summary}");
+            _logger.LogInformation("Sync now {RequestId} finished for agent {Agent} ({AgentKey}): {Summary}", report.RequestId, agent.Name, agent.AgentKey, summary);
         }
     }
 }

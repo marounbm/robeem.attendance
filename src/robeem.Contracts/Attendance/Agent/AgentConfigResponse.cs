@@ -13,4 +13,7 @@ public sealed class AgentConfigResponse
     public int MaxPunchesPerRequest { get; init; } = AgentProtocol.MaxPunchesPerRequest;
 
     public IReadOnlyList<AgentDeviceAssignment> Devices { get; init; } = [];
+
+    /// <summary>Gets the <i>Sync now</i> a person asked for and the agent has not reported done yet; null when none waits.</summary>
+    public AgentSyncRequest? SyncRequest { get; init; }
 }

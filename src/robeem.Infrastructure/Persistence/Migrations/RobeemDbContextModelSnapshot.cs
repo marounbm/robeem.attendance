@@ -77,6 +77,36 @@ namespace robeem.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<DateTimeOffset?>("NextExtractionAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("SyncCompletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("SyncCompletedId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SyncRequestId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SyncRequestedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("SyncRequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("SyncSummary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("TenantId")
                         .IsRequired()
                         .HasMaxLength(64)

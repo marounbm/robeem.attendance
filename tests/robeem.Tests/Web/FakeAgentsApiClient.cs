@@ -12,6 +12,19 @@ public sealed class FakeAgentsApiClient : IAgentsApiClient
 
     public int PackageRequests { get; private set; }
 
+    public List<AgentPlatformItem> Platforms { get; } =
+    [
+        new() { Key = "win-x64", DisplayName = "Windows 64-bit", Kind = "Msi", Available = true },
+        new() { Key = "linux-x64", DisplayName = "Linux 64-bit (x64)", Kind = "TarGz", Available = false },
+    ];
+
+    /// <summary>Gets the platform of the last package asked for.</summary>
+    public string? LastPlatform { get; private set; }
+
+    public AgentSyncNowResult SyncNowResult { get; set; } = new(true, null);
+
+    public List<int> SyncRequests { get; } = [];
+
     public Task<IReadOnlyList<AgentItem>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<AgentItem>>(Agents.ToList());
 
     public Task<ApiSaveResult> CreateAsync(AgentInput input, CancellationToken cancellationToken)
@@ -23,9 +36,19 @@ public sealed class FakeAgentsApiClient : IAgentsApiClient
     public Task<ApiSaveResult> UpdateAsync(int id, AgentInput input, CancellationToken cancellationToken) =>
         Task.FromResult(Agents.Any(a => a.Id == id) ? ApiSaveResult.Success(id) : ApiSaveResult.Missing());
 
-    public Task<AgentPackageResult?> DownloadPackageAsync(int id, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<AgentPlatformItem>> ListPlatformsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<AgentPlatformItem>>(Platforms.ToList());
+
+    public Task<AgentSyncNowResult> SyncNowAsync(int id, CancellationToken cancellationToken)
+    {
+        SyncRequests.Add(id);
+        return Task.FromResult(SyncNowResult);
+    }
+
+    public Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken)
     {
         PackageRequests++;
+        LastPlatform = platform;
         return Task.FromResult(Package);
     }
 }

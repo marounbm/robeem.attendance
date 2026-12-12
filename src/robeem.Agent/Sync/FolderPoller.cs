@@ -13,6 +13,9 @@ namespace robeem.Agent.Sync;
 /// </summary>
 public sealed class FolderPoller : BackgroundService
 {
+    /// <summary>The name this loop goes by in <see cref="AgentRuntime.SetNextRound"/>.</summary>
+    public const string Source = "folders";
+
     private readonly AgentRuntime _runtime;
     private readonly AgentStateStore _state;
     private readonly CloudClient _cloud;
@@ -22,6 +25,10 @@ public sealed class FolderPoller : BackgroundService
 
     // Sent but not yet zipped away (the zip failed): not sent a second time, only moved again. Keyed by path, size and time.
     private readonly HashSet<string> _sent = [];
+
+    // One round at a time: the timer's and a Sync now's must not send the same file together.
+    private readonly SemaphoreSlim _round = new(1, 1);
+    private readonly WakeSignal _wake = new();
 
     public FolderPoller(AgentRuntime runtime, AgentStateStore state, CloudClient cloud, IOptions<AgentOptions> options, TimeProvider clock, ILogger<FolderPoller> logger)
     {
@@ -33,15 +40,51 @@ public sealed class FolderPoller : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>Looks at every watched folder now, whatever the timer says, and tells how it went. Waits for a round already running.</summary>
+    public async Task<RoundResult> RunRoundAsync(CancellationToken cancellationToken)
+    {
+        await _round.WaitAsync(cancellationToken);
+        try
+        {
+            var total = default(RoundResult);
+            foreach (var folder in _runtime.Config.Devices.Where(d => d.DriverKey == AgentProtocol.FolderDriver).ToList())
+            {
+                try
+                {
+                    total += await ScanAsync(folder, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Reading the folder {Folder} failed unexpectedly.", folder.Name);
+                    Fail(folder, "Other", "The folder could not be read.");
+                    total += new RoundResult(1, 0, 0, 1);
+                }
+            }
+
+            return total;
+        }
+        finally
+        {
+            _round.Release();
+        }
+    }
+
+    /// <summary>Starts the wait for the next round again from now, after a round the timer did not start.</summary>
+    public void Reschedule() => _wake.Wake();
+
     /// <summary>Looks at one folder now. Public so the tests can drive a round without the timer.</summary>
-    public async Task ScanAsync(AgentDeviceAssignment source, CancellationToken cancellationToken)
+    public async Task<RoundResult> ScanAsync(AgentDeviceAssignment source, CancellationToken cancellationToken)
     {
         _state.Update(source.DeviceId, s => (s.Name, s.ExternalDeviceId, s.Host) = (source.Name, source.ExternalDeviceId, source.Host));
 
         if (!Directory.Exists(source.Host))
         {
             Fail(source, "FolderNotFound", "The folder was not found on this computer, or this service is not allowed to open it.");
-            return;
+            return new RoundResult(1, 0, 0, 1);
         }
 
         IReadOnlyList<FileInfo> files;
@@ -52,7 +95,7 @@ public sealed class FolderPoller : BackgroundService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Fail(source, "Other", "The folder could not be read.");
-            return;
+            return new RoundResult(1, 0, 0, 1);
         }
 
         _state.Update(source.DeviceId, s =>
@@ -61,43 +104,28 @@ public sealed class FolderPoller : BackgroundService
             (s.ErrorCode, s.ErrorMessage, s.LastContactAt) = (string.Empty, string.Empty, _clock.GetLocalNow());
         });
 
+        var tally = new Tally();
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!await HandleAsync(source, file, cancellationToken))
+            if (!await HandleAsync(source, file, tally, cancellationToken))
             {
-                return;
+                // The server could not be reached: the rest of the folder waits for the next round.
+                return new RoundResult(1, tally.Punches, tally.Files, 1);
             }
         }
+
+        return new RoundResult(1, tally.Punches, tally.Files, 0);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var config = _runtime.Config;
-            var folders = config.Devices.Where(d => d.DriverKey == AgentProtocol.FolderDriver).ToList();
-            foreach (var folder in folders)
-            {
-                try
-                {
-                    await ScanAsync(folder, stoppingToken);
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Reading the folder {Folder} failed unexpectedly.", folder.Name);
-                    Fail(folder, "Other", "The folder could not be read.");
-                }
-            }
-
             try
             {
-                // With nothing to watch yet, look again soon: the first configuration is on its way.
-                await Task.Delay(TimeSpan.FromSeconds(folders.Count == 0 ? 5 : Math.Clamp(config.PollIntervalSeconds, 5, 600)), stoppingToken);
+                await RunRoundAsync(stoppingToken);
+                await WaitForNextRoundAsync(stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -106,8 +134,32 @@ public sealed class FolderPoller : BackgroundService
         }
     }
 
+    // The wait is told to the server (the agent's next extraction time) and starts again from now when a Sync now has just looked at the folders.
+    private async Task WaitForNextRoundAsync(CancellationToken cancellationToken)
+    {
+        var due = _clock.GetLocalNow() + Interval();
+        while (true)
+        {
+            _runtime.SetNextRound(Source, _runtime.Config.Devices.Any(d => d.DriverKey == AgentProtocol.FolderDriver) ? due : null);
+            var left = due - _clock.GetLocalNow();
+            if (left <= TimeSpan.Zero || !await _wake.WaitAsync(left, cancellationToken))
+            {
+                return;
+            }
+
+            due = _clock.GetLocalNow() + Interval();
+        }
+    }
+
+    // With nothing to watch yet, look again soon: the first configuration is on its way.
+    private TimeSpan Interval()
+    {
+        var config = _runtime.Config;
+        return TimeSpan.FromSeconds(config.Devices.All(d => d.DriverKey != AgentProtocol.FolderDriver) ? 5 : Math.Clamp(config.PollIntervalSeconds, 5, 600));
+    }
+
     /// <summary>Sends one file and puts it away. False when the server cannot be reached: the rest of the folder waits for the next round.</summary>
-    private async Task<bool> HandleAsync(AgentDeviceAssignment source, FileInfo file, CancellationToken cancellationToken)
+    private async Task<bool> HandleAsync(AgentDeviceAssignment source, FileInfo file, Tally tally, CancellationToken cancellationToken)
     {
         var now = _clock.GetLocalNow().DateTime;
         var key = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
@@ -150,6 +202,8 @@ public sealed class FolderPoller : BackgroundService
 
             _runtime.Reached();
             _sent.Add(key);
+            tally.Files++;
+            tally.Punches += delivery.Records;
             _state.Update(source.DeviceId, s =>
             {
                 (s.LastExtractionAt, s.LastExtractionCount) = (_clock.GetLocalNow(), delivery.Records);
@@ -198,5 +252,12 @@ public sealed class FolderPoller : BackgroundService
             s.ConnectionState = AgentProtocol.Unreachable;
             (s.ErrorCode, s.ErrorMessage) = (AgentProtocol.ErrorCodes.Contains(code) ? code : "Other", message);
         });
+    }
+
+    private sealed class Tally
+    {
+        public int Files { get; set; }
+
+        public int Punches { get; set; }
     }
 }

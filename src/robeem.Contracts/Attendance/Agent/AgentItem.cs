@@ -21,9 +21,26 @@ public sealed class AgentItem
 
     public string MachineName { get; init; } = string.Empty;
 
+    /// <summary>Gets the runtime the agent reported (<c>win-x64</c>, <c>linux-arm64</c>, ...); empty before its first heartbeat.</summary>
+    public string Platform { get; init; } = string.Empty;
+
+    /// <summary>Gets when the agent said it will next read its machines; null when unknown. Shown only while the agent is online.</summary>
+    public DateTimeOffset? NextExtractionAt { get; init; }
+
     /// <summary>Gets how many active devices the agent reads.</summary>
     public int DeviceCount { get; init; }
 
     /// <summary>Gets when the current token was issued; null when no package has been downloaded yet.</summary>
     public DateTime? TokenIssuedAt { get; init; }
+
+    /// <summary>Gets a value indicating whether a <i>Sync now</i> was asked for and the agent has not reported it done.</summary>
+    public bool SyncPending { get; init; }
+
+    public DateTime? SyncRequestedAt { get; init; }
+
+    public string SyncRequestedBy { get; init; } = string.Empty;
+
+    public DateTime? LastSyncAt { get; init; }
+
+    public string LastSyncSummary { get; init; } = string.Empty;
 }

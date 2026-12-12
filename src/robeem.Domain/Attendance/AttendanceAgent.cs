@@ -53,6 +53,31 @@ namespace robeem.DataModel
         [MaxLength(64)]
         public string LastRemoteAddress { get; set; } = string.Empty;
 
+        /// <summary>Gets or sets the runtime the agent reported, as a .NET runtime identifier (<c>win-x64</c>, <c>linux-arm64</c>, ...).</summary>
+        [MaxLength(30)]
+        public string Platform { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets when the agent said it will next read its machines and folders (an instant, stored in UTC).</summary>
+        public DateTimeOffset? NextExtractionAt { get; set; }
+
+        /// <summary>Gets or sets the number of the last <i>Sync now</i> asked for. It only grows; 0 means none was asked.</summary>
+        public int SyncRequestId { get; set; }
+
+        public DateTime? SyncRequestedAt { get; set; }
+
+        /// <summary>Gets or sets the name of the person who asked for the last <i>Sync now</i>.</summary>
+        [MaxLength(255)]
+        public string SyncRequestedBy { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the number of the last <i>Sync now</i> the agent reported done. A request waits while this is below <see cref="SyncRequestId"/>.</summary>
+        public int SyncCompletedId { get; set; }
+
+        public DateTime? SyncCompletedAt { get; set; }
+
+        /// <summary>Gets or sets what the agent said it took and sent for the last <i>Sync now</i>.</summary>
+        [MaxLength(500)]
+        public string SyncSummary { get; set; } = string.Empty;
+
         #region not mapped
         [NotMapped]
         public override string Title => Name;

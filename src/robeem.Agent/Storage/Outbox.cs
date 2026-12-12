@@ -110,7 +110,11 @@ public sealed class Outbox
     {
         try
         {
-            return JsonSerializer.Deserialize<AgentPunchBatch>(File.ReadAllText(file), Json);
+            // Opened so that the sender can delete the file while this reads it (the status page and a Sync now read the queue too):
+            // a reader that blocks the delete makes the sender's confirmed batch fail to leave the queue.
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return JsonSerializer.Deserialize<AgentPunchBatch>(reader.ReadToEnd(), Json);
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {

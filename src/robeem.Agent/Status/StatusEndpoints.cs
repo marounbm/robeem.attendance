@@ -35,6 +35,8 @@ public static class StatusEndpoints
         LastContactAt = runtime.LastContactAt,
         Problem = runtime.Problem,
         PunchesWaiting = state.Snapshot().Sum(d => outbox.PunchesWaiting(d.DeviceId)),
+        NextExtractionAt = runtime.NextExtractionAt,
+        LastSyncNow = runtime.LastSyncReport,
         Devices = runtime.Config.Devices
             .Select(a => (Assignment: a, State: state.Get(a.DeviceId)))
             .Select(x => new DeviceStatusRow
@@ -47,6 +49,7 @@ public static class StatusEndpoints
                 Firmware = x.State.Firmware,
                 LastContactAt = x.State.LastContactAt,
                 LastExtractionAt = x.State.LastExtractionAt,
+                NextExtractionAt = runtime.NextRoundOf(x.Assignment.DriverKey == AgentProtocol.FolderDriver ? FolderPoller.Source : DevicePoller.Source),
                 LastExtractionCount = x.State.LastExtractionCount,
                 TotalExtracted = x.State.TotalExtracted,
                 TotalDelivered = x.State.TotalDelivered,
@@ -62,8 +65,10 @@ public static class StatusEndpoints
         static string E(string? text) => WebUtility.HtmlEncode(text ?? string.Empty);
         static string At(DateTimeOffset? at) => at is { } value ? value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "never";
 
-        var page = StartPage("Robeem agent", refresh: true);
-        page.Append("<h1>Robeem attendance agent</h1><p class=\"muted\">")
+        static string Next(DateTimeOffset? at) => at is { } value ? value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "—";
+
+        var page = StartPage("robeem agent", refresh: true);
+        page.Append("<h1>robeem attendance agent</h1><p class=\"muted\">")
             .Append(E(status.Agent)).Append(" &middot; tenant ").Append(E(status.Tenant)).Append(" &middot; version ").Append(E(status.Version))
             .Append(" &middot; started ").Append(At(status.StartedAt)).Append("</p>");
         page.Append("<p>Server ").Append(E(status.Server)).Append(": ")
@@ -81,8 +86,16 @@ public static class StatusEndpoints
         }
 
         page.Append(".</p>");
+        page.Append("<p>Next extraction: <b>").Append(Next(status.NextExtractionAt)).Append("</b>.");
+        if (status.LastSyncNow is { } sync)
+        {
+            page.Append(" Last <i>Sync now</i> from the server (request ").Append(sync.RequestId.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                .Append(At(sync.CompletedAt)).Append("): ").Append(E(sync.Summary));
+        }
 
-        page.Append("<table><thead><tr><th>Machine</th><th>Address</th><th>Connection</th><th>Last extraction</th><th>Taken (last / total)</th><th>Delivered</th><th>Waiting</th><th>Firmware</th></tr></thead><tbody>");
+        page.Append("</p>");
+
+        page.Append("<table><thead><tr><th>Machine</th><th>Address</th><th>Connection</th><th>Last extraction</th><th>Next extraction</th><th>Taken (last / total)</th><th>Delivered</th><th>Waiting</th><th>Firmware</th></tr></thead><tbody>");
         foreach (var d in status.Devices)
         {
             var good = d.Connection == "Connected";
@@ -93,7 +106,7 @@ public static class StatusEndpoints
                 page.Append("<br><span class=\"muted\">").Append(E(d.Problem)).Append("</span>");
             }
 
-            page.Append("</td><td>").Append(At(d.LastExtractionAt)).Append("</td><td>")
+            page.Append("</td><td>").Append(At(d.LastExtractionAt)).Append("</td><td>").Append(Next(d.NextExtractionAt)).Append("</td><td>")
                 .Append(d.LastExtractionCount.ToString(CultureInfo.InvariantCulture)).Append(" / ").Append(d.TotalExtracted.ToString(CultureInfo.InvariantCulture))
                 .Append("</td><td>").Append(d.TotalDelivered.ToString(CultureInfo.InvariantCulture))
                 .Append("</td><td>");
@@ -116,7 +129,7 @@ public static class StatusEndpoints
 
         if (status.Devices.Count == 0)
         {
-            page.Append("<tr><td colspan=\"8\" class=\"muted\">No machine is assigned to this agent yet. Add one on the Devices screen of robeem.</td></tr>");
+            page.Append("<tr><td colspan=\"9\" class=\"muted\">No machine is assigned to this agent yet. Add one on the Devices screen of robeem.</td></tr>");
         }
 
         return page.Append("</tbody></table></body></html>").ToString();

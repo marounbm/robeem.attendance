@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -22,6 +23,8 @@ namespace robeem.Tests.Api;
 public sealed class AttendanceAgentApiTests : IAsyncDisposable
 {
     private const string Token = "rbm_abc123_secret";
+    private const string Installer = "robeem-agent-win-x64.msi";
+    private const string LinuxArchive = "robeem-agent-linux-x64.tar.gz";
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "robeem-agent-api-" + Guid.NewGuid().ToString("N"));
     private readonly FakeGateway _gateway = new();
@@ -31,7 +34,8 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     public AttendanceAgentApiTests()
     {
         Directory.CreateDirectory(_folder);
-        File.WriteAllText(Path.Combine(_folder, AgentPackageOptions.InstallerName), "not really an installer");
+        File.WriteAllText(Path.Combine(_folder, Installer), "not really an installer");
+        File.WriteAllBytes(Path.Combine(_folder, LinuxArchive), PublishedLinuxArchive());
 
         _api = TestApi.Start(services =>
         {
@@ -130,7 +134,10 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Get, "api/attendance/agents", TestApi.As(1, role))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", TestApi.As(1, role))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/sync-now", TestApi.As(1, role))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Get, "api/attendance/agents/platforms", TestApi.As(1, role))).StatusCode);
         Assert.Equal(0, _agents.TokensIssued);
+        Assert.Equal(0, _agents.SyncsRequested);
     }
 
     [Fact]
@@ -140,24 +147,93 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("robeem-agent-demo-key1.zip", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal("robeem-agent-demo-key1-win-x64.zip", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
         Assert.Equal(1, _agents.TokensIssued);
 
+        // The installer and the sealed configuration, and nothing else: no README, no plain-text agent.json.
         using var zip = new ZipArchive(await response.Content.ReadAsStreamAsync());
-        Assert.Equal(["README.txt", "agent.json", AgentPackageOptions.InstallerName], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));
-        Assert.Equal("not really an installer", Read(zip, AgentPackageOptions.InstallerName));
+        Assert.Equal(["agent.bin", Installer], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));
+        Assert.Equal("not really an installer", Read(zip, Installer));
 
-        using var config = JsonDocument.Parse(Read(zip, "agent.json"));
+        var sealedConfig = ReadBytes(zip, "agent.bin");
+        Assert.True(AgentConfigProtection.IsPackageFormat(sealedConfig));
+        Assert.DoesNotContain("rbm_key1", global::System.Text.Encoding.UTF8.GetString(sealedConfig), StringComparison.Ordinal);
+
+        using var config = JsonDocument.Parse(AgentConfigProtection.Unprotect(sealedConfig));
         var agent = config.RootElement.GetProperty("Agent");
         Assert.Equal(
             ("https://attendance.example.com", "demo", "key1", "rbm_key1_issued-token", "Office PC"),
             (agent.GetProperty("BaseUrl").GetString(), agent.GetProperty("TenantId").GetString(), agent.GetProperty("AgentKey").GetString(), agent.GetProperty("Token").GetString(), agent.GetProperty("Name").GetString()));
+    }
 
-        // The installer is run, not a script, and the README says so.
-        var readme = Read(zip, "README.txt");
-        Assert.Contains(AgentPackageOptions.InstallerName, readme, StringComparison.Ordinal);
-        Assert.DoesNotContain(".ps1", readme, StringComparison.Ordinal);
-        Assert.Contains("http://127.0.0.1:5199/", readme, StringComparison.Ordinal);
+    [Fact]
+    public async Task ALinuxPackage_IsThePublishedArchiveWithTheSealedConfigurationInsideItAndTheRightModes()
+    {
+        var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package?platform=linux-x64", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("robeem-agent-demo-key1-linux-x64.tar.gz", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal(1, _agents.TokensIssued);
+
+        var entries = new Dictionary<string, (UnixFileMode Mode, byte[] Content)>();
+        using (var gzip = new GZipStream(await response.Content.ReadAsStreamAsync(), CompressionMode.Decompress))
+        using (var reader = new TarReader(gzip))
+        {
+            while (reader.GetNextEntry() is { EntryType: TarEntryType.RegularFile } entry)
+            {
+                using var content = new MemoryStream();
+                entry.DataStream!.CopyTo(content);
+                entries[entry.Name] = (entry.Mode, content.ToArray());
+            }
+        }
+
+        Assert.Equal(["robeem-agent/agent.bin", "robeem-agent/install.sh", "robeem-agent/robeem.Agent"], entries.Keys.Order(StringComparer.Ordinal));
+        Assert.True(entries["robeem-agent/install.sh"].Mode.HasFlag(UnixFileMode.UserExecute));
+        Assert.True(entries["robeem-agent/robeem.Agent"].Mode.HasFlag(UnixFileMode.UserExecute));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, entries["robeem-agent/agent.bin"].Mode);
+
+        using var config = JsonDocument.Parse(AgentConfigProtection.Unprotect(entries["robeem-agent/agent.bin"].Content));
+        Assert.Equal("rbm_key1_issued-token", config.RootElement.GetProperty("Agent").GetProperty("Token").GetString());
+    }
+
+    [Fact]
+    public async Task APlatformThatIsUnknownIs400_OneThatIsNotPublishedIs409_AndNeitherReplacesTheToken()
+    {
+        var unknown = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package?platform=solaris-sparc", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+        var notPublished = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package?platform=osx-arm64", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, notPublished.StatusCode);
+        Assert.Contains("macOS Apple silicon", await notPublished.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(0, _agents.TokensIssued);
+    }
+
+    [Fact]
+    public async Task ThePlatformList_SaysWhichInstallersThisServerHasPublished()
+    {
+        var response = await _api.Send(HttpMethod.Get, "api/attendance/agents/platforms", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var platforms = (await response.Content.ReadFromJsonAsync<List<AgentPlatformItem>>())!;
+        Assert.Equal(AgentPlatforms.All.Select(p => p.Key), platforms.Select(p => p.Key));
+        Assert.Equal(["linux-x64", "win-x64"], platforms.Where(p => p.Available).Select(p => p.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task SyncNow_IsAcceptedForAnOnlineAgent_AndRefusedWithTheReasonWhenItCannotBeAsked()
+    {
+        var administrator = TestApi.As(1, AttendanceRoles.IntegrationAdministrator);
+
+        var accepted = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/sync-now", administrator);
+        _agents.SyncRefusal = "The agent is not online.";
+        var refused = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/sync-now", administrator);
+        var missing = await _api.Send(HttpMethod.Post, "api/attendance/agents/99/sync-now", administrator);
+
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("The agent is not online.", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(1, _agents.SyncsRequested);
     }
 
     [Fact]
@@ -172,7 +248,7 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     [Fact]
     public async Task WhenTheServerHasNoPublishedAgent_ThePackageIs409_AndTheAgentsTokenIsLeftAlone()
     {
-        File.Delete(Path.Combine(_folder, AgentPackageOptions.InstallerName));
+        File.Delete(Path.Combine(_folder, Installer));
 
         var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
 
@@ -181,10 +257,38 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         Assert.Equal(0, _agents.TokensIssued);
     }
 
+    // What scripts/publish-agent.ps1 makes for Linux, as a Windows computer makes it: a folder with the program and the installer, no exec bits.
+    private static byte[] PublishedLinuxArchive()
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var writer = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            foreach (var name in new[] { "robeem-agent/robeem.Agent", "robeem-agent/install.sh" })
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
+                {
+                    Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                    DataStream = new MemoryStream(global::System.Text.Encoding.UTF8.GetBytes("content of " + name)),
+                });
+            }
+        }
+
+        return output.ToArray();
+    }
+
     private static string Read(ZipArchive zip, string name)
     {
         using var reader = new StreamReader(zip.GetEntry(name)!.Open());
         return reader.ReadToEnd();
+    }
+
+    private static byte[] ReadBytes(ZipArchive zip, string name)
+    {
+        using var content = new MemoryStream();
+        using var entry = zip.GetEntry(name)!.Open();
+        entry.CopyTo(content);
+        return content.ToArray();
     }
 
     private async Task<HttpResponseMessage> FileAsync(int deviceId, string name, string content, string token)
@@ -300,6 +404,27 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     private sealed class FakeAgentService : IAttendanceAgentService
     {
         public int TokensIssued { get; private set; }
+
+        public int SyncsRequested { get; private set; }
+
+        /// <summary>Gets or sets the reason a <i>Sync now</i> is refused with; null: it is accepted.</summary>
+        public string? SyncRefusal { get; set; }
+
+        public Task<AgentSyncRequestResult> RequestSyncAsync(int id, CancellationToken cancellationToken)
+        {
+            if (id != 1)
+            {
+                return Task.FromResult(new AgentSyncRequestResult(AgentSyncOutcome.NotFound));
+            }
+
+            if (SyncRefusal is not null)
+            {
+                return Task.FromResult(new AgentSyncRequestResult(AgentSyncOutcome.Refused, SyncRefusal));
+            }
+
+            SyncsRequested++;
+            return Task.FromResult(new AgentSyncRequestResult(AgentSyncOutcome.Requested));
+        }
 
         public Task<IReadOnlyList<AgentItem>> ListAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<AgentItem>>([new AgentItem { Id = 1, Name = "Office PC", AgentKey = "key1" }]);

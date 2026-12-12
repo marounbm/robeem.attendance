@@ -21,7 +21,11 @@ public sealed class AgentsController : Controller
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
-        => View(new AgentsIndexViewModel { Agents = await _agents.ListAsync(cancellationToken) });
+        => View(new AgentsIndexViewModel
+        {
+            Agents = await _agents.ListAsync(cancellationToken),
+            Platforms = await _agents.ListPlatformsAsync(cancellationToken),
+        });
 
     [HttpPost]
     public async Task<IActionResult> Create(AgentInput input, CancellationToken cancellationToken)
@@ -39,9 +43,9 @@ public sealed class AgentsController : Controller
 
     /// <summary>Makes the package and sends it. The agent gets a new token, so the package that was installed before stops working.</summary>
     [HttpPost]
-    public async Task<IActionResult> Package(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Package(int id, string? platform, CancellationToken cancellationToken)
     {
-        if (await _agents.DownloadPackageAsync(id, cancellationToken) is not { } package)
+        if (await _agents.DownloadPackageAsync(id, string.IsNullOrWhiteSpace(platform) ? AgentPlatforms.Default : platform, cancellationToken) is not { } package)
         {
             return NotFound();
         }
@@ -52,7 +56,26 @@ public sealed class AgentsController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        return File(content, "application/zip", package.FileName);
+        return File(content, package.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "application/zip" : "application/gzip", package.FileName);
+    }
+
+    /// <summary>
+    /// Asks the agent to read its machines and folders and send what it finds now. The agent only calls out, so it starts within about a
+    /// heartbeat (30 seconds) of the click; the list shows the request waiting, then what the agent did.
+    /// </summary>
+    [HttpPost]
+    public async Task<IActionResult> SyncNow(int id, CancellationToken cancellationToken)
+    {
+        var result = await _agents.SyncNowAsync(id, cancellationToken);
+        if (!result.Found)
+        {
+            return NotFound();
+        }
+
+        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
+            ? "Sync requested. The agent picks it up within about 30 seconds, reads its machines and folders, and sends what it finds."
+            : result.Problem;
+        return RedirectToAction(nameof(Index));
     }
 
     private static ApiSaveResult Invalid() => ApiSaveResult.Invalid(new Dictionary<string, string> { [string.Empty] = "Give the agent a name." });

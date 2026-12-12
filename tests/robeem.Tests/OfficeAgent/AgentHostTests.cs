@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using robeem.Agent;
+using robeem.Agent.Sync;
 
 namespace robeem.Tests.OfficeAgent;
 
@@ -35,6 +36,11 @@ public sealed class AgentHostTests : IDisposable
         var workers = app.Services.GetServices<IHostedService>().Select(w => w.GetType()).Where(t => t.Namespace?.StartsWith("robeem.Agent", StringComparison.Ordinal) == true).Select(t => t.Name).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(["DevicePoller", "FolderPoller", "HeartbeatWorker", "LogRetentionWorker", "OutboxSender"], workers);
         Assert.NotNull(app.Services.GetService<TimeProvider>());
+
+        // A Sync now runs the very pollers the host runs, not copies of them.
+        Assert.NotNull(app.Services.GetRequiredService<SyncNowCoordinator>());
+        Assert.Same(app.Services.GetRequiredService<DevicePoller>(), app.Services.GetServices<IHostedService>().OfType<DevicePoller>().Single());
+        Assert.Same(app.Services.GetRequiredService<FolderPoller>(), app.Services.GetServices<IHostedService>().OfType<FolderPoller>().Single());
         Assert.NotNull(app.Services.GetRequiredService<IOptions<AgentOptions>>().Value);
     }
 }

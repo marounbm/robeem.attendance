@@ -21,6 +21,9 @@ public sealed class DeviceStatusRow
 
     public DateTimeOffset? LastExtractionAt { get; init; }
 
+    /// <summary>Gets when the agent will next read this machine or folder.</summary>
+    public DateTimeOffset? NextExtractionAt { get; init; }
+
     public int LastExtractionCount { get; init; }
 
     public long TotalExtracted { get; init; }

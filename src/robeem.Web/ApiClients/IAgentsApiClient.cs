@@ -11,6 +11,12 @@ public interface IAgentsApiClient
 
     Task<ApiSaveResult> UpdateAsync(int id, AgentInput input, CancellationToken cancellationToken);
 
-    /// <summary>Makes the agent's package, which gives it a new token: the one before stops working. Null when there is no such agent.</summary>
-    Task<AgentPackageResult?> DownloadPackageAsync(int id, CancellationToken cancellationToken);
+    /// <summary>The platforms an agent can be made for, and which of them the server has published.</summary>
+    Task<IReadOnlyList<AgentPlatformItem>> ListPlatformsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Makes the agent's package for <paramref name="platform"/>, which gives it a new token: the one before stops working. Null when there is no such agent.</summary>
+    Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken);
+
+    /// <summary>Asks the agent to read its machines and folders and send what it finds now.</summary>
+    Task<AgentSyncNowResult> SyncNowAsync(int id, CancellationToken cancellationToken);
 }

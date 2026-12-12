@@ -1,17 +1,21 @@
 <Project Sdk="WixToolset.Sdk/5.0.2">
 
   <!--
-    The MSI of the office agent. Build it with scripts/publish-agent.ps1, which publishes the agent first and passes AgentPublishDir
-    (the published folder) and AgentVersion.
+    The MSI of the office agent, for Windows 64-bit (x64) or 32-bit (x86). Build it with scripts/publish-agent.ps1, which publishes the
+    agent first and passes AgentPublishDir (the published folder), AgentVersion and AgentPlatform.
   -->
   <PropertyGroup>
-    <OutputName>robeem-agent-win-x64</OutputName>
-    <InstallerPlatform>x64</InstallerPlatform>
+    <AgentPlatform Condition="'$(AgentPlatform)' == ''">x64</AgentPlatform>
+    <OutputName>robeem-agent-win-$(AgentPlatform)</OutputName>
+    <InstallerPlatform>$(AgentPlatform)</InstallerPlatform>
     <AgentPublishDir Condition="'$(AgentPublishDir)' == ''">$(MSBuildThisFileDirectory)..\artifacts\agent-publish</AgentPublishDir>
     <AgentVersion Condition="'$(AgentVersion)' == ''">1.0.0</AgentVersion>
+    <!-- A 64-bit and a 32-bit agent are different products to Windows Installer: each has its own upgrade code (x64's is the one the first release used). -->
+    <AgentUpgradeCode Condition="'$(AgentPlatform)' == 'x64'">6f0d9b59-5c1e-4c1b-9a53-3d6a0b7a2e41</AgentUpgradeCode>
+    <AgentUpgradeCode Condition="'$(AgentPlatform)' == 'x86'">b3c1d8f2-7a44-4e0b-9d65-2f1a8c5e7b90</AgentUpgradeCode>
     <!-- ICE61 objects to AllowSameVersionUpgrades, which is wanted: installing the same build again replaces it. -->
     <SuppressIces>ICE61</SuppressIces>
-    <DefineConstants>$(DefineConstants);AgentPublishDir=$(AgentPublishDir);AgentVersion=$(AgentVersion)</DefineConstants>
+    <DefineConstants>$(DefineConstants);AgentPublishDir=$(AgentPublishDir);AgentVersion=$(AgentVersion);AgentPlatform=$(AgentPlatform);AgentUpgradeCode=$(AgentUpgradeCode)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

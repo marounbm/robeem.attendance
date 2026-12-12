@@ -5,10 +5,10 @@ public sealed class AgentPackageOptions
 {
     public const string SectionName = "Agent";
 
-    /// <summary>The name of the published agent installer (an MSI) inside <see cref="PackagesFolder"/>.</summary>
-    public const string InstallerName = "robeem-agent-win-x64.msi";
-
-    /// <summary>Gets or sets the folder <c>scripts/publish-agent.ps1</c> publishes the agent installer to. Relative paths start at the Api's content root.</summary>
+    /// <summary>
+    /// Gets or sets the folder <c>scripts/publish-agent.ps1</c> publishes the agent installers to (one file per platform, named by
+    /// <see cref="robeem.Contracts.Attendance.Agent.AgentPlatforms"/>). Relative paths start at the Api's content root.
+    /// </summary>
     public string PackagesFolder { get; set; } = "agent-packages";
 
     /// <summary>

@@ -199,7 +199,7 @@ public sealed class AgentFolderGatewayTests : IDisposable
     }
 
     private AgentGateway Gateway(RobeemDbContext db) =>
-        new(db, new IngestionService(db, _database.CreateCatalogReader(), new RawPayloadSanitizer(Options.Create(new RawPayloadSanitizerOptions())), _services), TimeProvider.System);
+        new(db, new IngestionService(db, _database.CreateCatalogReader(), new RawPayloadSanitizer(Options.Create(new RawPayloadSanitizerOptions())), _services), TimeProvider.System, new AttendanceAuditTrail(db, new TestUser(7), TimeProvider.System), NullLogger<AgentGateway>.Instance);
 
     private async Task<AgentFileReceipt> ReceiveAsync(RobeemDbContext db, AgentIdentity agent, int deviceId, string name, string content)
     {
@@ -224,7 +224,7 @@ public sealed class AgentFolderGatewayTests : IDisposable
     private (string Key, string Token) NewAgent(string name)
     {
         using var db = _database.CreateContext(TestDatabase.TenantA);
-        var service = new AttendanceAgentService(db, new AttendanceAuditTrail(db, new TestUser(7), TimeProvider.System), TimeProvider.System);
+        var service = new AttendanceAgentService(db, new AttendanceAuditTrail(db, new TestUser(7), TimeProvider.System), new TestUser(7), TimeProvider.System, NullLogger<AttendanceAgentService>.Instance);
         var id = service.CreateAsync(new AgentInput { Name = name }, CancellationToken.None).GetAwaiter().GetResult().Id!.Value;
         var credentials = service.IssueTokenAsync(id, CancellationToken.None).GetAwaiter().GetResult()!;
         return (credentials.AgentKey, credentials.Token);

@@ -1,0 +1,24 @@
+[Unit]
+Description=robeem Attendance Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The agent tells systemd when it is ready (UseSystemd).
+Type=notify
+User=robeem-agent
+Group=robeem-agent
+WorkingDirectory=/opt/robeem-agent
+ExecStart=/opt/robeem-agent/robeem.Agent
+# The queue, state and logs: /var/lib/robeem-agent, made and owned by the service's user.
+StateDirectory=robeem-agent
+Environment=Agent__DataFolder=/var/lib/robeem-agent
+# The service's user has no home: a single-file program unpacks what it needs here instead.
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/robeem-agent/.net
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

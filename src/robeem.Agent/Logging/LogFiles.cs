@@ -3,7 +3,7 @@ using System.Globalization;
 namespace robeem.Agent.Logging;
 
 /// <summary>
-/// The agent's log files: <c>%ProgramData%\Robeem Agent\logs\agent-yyyyMMdd.log</c>, one file a day, of which the last
+/// The agent's log files: <c>%ProgramData%\robeem Agent\logs\agent-yyyyMMdd.log</c>, one file a day, of which the last
 /// <see cref="KeepDays"/> days are kept. Purging goes by the date in the name, so a day on which nothing was logged does not make an old file live longer.
 /// </summary>
 public static class LogFiles

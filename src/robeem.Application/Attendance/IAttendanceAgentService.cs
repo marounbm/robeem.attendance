@@ -21,6 +21,13 @@ public interface IAttendanceAgentService
     /// package; null when there is no such agent.
     /// </summary>
     Task<AgentCredentials?> IssueTokenAsync(int id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Asks the agent to read its machines and folders and send what it finds now, instead of at its next round. The agent only calls out,
+    /// so it learns of the request with its next call to the server (within a heartbeat). Refused when the agent is switched off or not
+    /// online, or when an earlier request has not been reported done.
+    /// </summary>
+    Task<AgentSyncRequestResult> RequestSyncAsync(int id, CancellationToken cancellationToken);
 }
 
 /// <summary>What a downloaded package is preconfigured with.</summary>

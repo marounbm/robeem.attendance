@@ -35,16 +35,40 @@ public sealed class AgentsApiClient : IAgentsApiClient
         return await ApiResponses.SaveAsync<AgentInput>(response, id, cancellationToken);
     }
 
-    public async Task<AgentPackageResult?> DownloadPackageAsync(int id, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<AgentPlatformItem>> ListPlatformsAsync(CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/package", null, cancellationToken);
+        using var response = await _http.GetAsync($"{Path}/platforms", cancellationToken);
+        return await ApiResponses.ReadAsync<List<AgentPlatformItem>>(response, cancellationToken);
+    }
+
+    public async Task<AgentSyncNowResult> SyncNowAsync(int id, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/sync-now", null, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new AgentSyncNowResult(false, null);
+        }
+
+        // The server says why an agent cannot sync now: switched off, not online, or a sync already waiting.
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return new AgentSyncNowResult(true, await ReadProblemAsync(response, cancellationToken));
+        }
+
+        await ApiResponses.EnsureSuccessAsync(response, cancellationToken);
+        return new AgentSyncNowResult(true, null);
+    }
+
+    public async Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/package?platform={Uri.EscapeDataString(platform)}", null, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
         }
 
         // The server will not make a package it cannot make properly (no published agent, or an address that is not https): it says why.
-        if (response.StatusCode == HttpStatusCode.Conflict)
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
         {
             return new AgentPackageResult(null, string.Empty, await ReadProblemAsync(response, cancellationToken));
         }

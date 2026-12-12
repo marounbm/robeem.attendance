@@ -12,6 +12,9 @@ namespace robeem.Agent.Sync;
 /// </summary>
 public sealed class DevicePoller : BackgroundService
 {
+    /// <summary>The name this loop goes by in <see cref="AgentRuntime.SetNextRound"/>.</summary>
+    public const string Source = "devices";
+
     private readonly AgentRuntime _runtime;
     private readonly AgentStateStore _state;
     private readonly Outbox _outbox;
@@ -20,6 +23,10 @@ public sealed class DevicePoller : BackgroundService
     private readonly AgentOptions _options;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DevicePoller> _logger;
+
+    // One round at a time: the timer's and a Sync now's must not read the same machine together.
+    private readonly SemaphoreSlim _round = new(1, 1);
+    private readonly WakeSignal _wake = new();
 
     public DevicePoller(
         AgentRuntime runtime,
@@ -41,8 +48,27 @@ public sealed class DevicePoller : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>Reads every machine now, whatever the timer says, and tells how it went. Waits for a round already running.</summary>
+    public async Task<RoundResult> RunRoundAsync(CancellationToken cancellationToken)
+    {
+        await _round.WaitAsync(cancellationToken);
+        try
+        {
+            var config = _runtime.Config;
+            var results = await Task.WhenAll(config.Devices.Where(d => d.DriverKey != AgentProtocol.FolderDriver).Select(d => PollAsync(d, config, cancellationToken)));
+            return results.Aggregate(default(RoundResult), (all, one) => all + one);
+        }
+        finally
+        {
+            _round.Release();
+        }
+    }
+
+    /// <summary>Starts the wait for the next round again from now, after a round the timer did not start.</summary>
+    public void Reschedule() => _wake.Wake();
+
     /// <summary>Reads one machine now. Public so the tests can drive a round without the timer.</summary>
-    public async Task PollAsync(AgentDeviceAssignment device, AgentConfigResponse config, CancellationToken cancellationToken)
+    public async Task<RoundResult> PollAsync(AgentDeviceAssignment device, AgentConfigResponse config, CancellationToken cancellationToken)
     {
         _state.Update(device.DeviceId, s => (s.Name, s.ExternalDeviceId, s.Host) = (device.Name, device.ExternalDeviceId, device.Host));
 
@@ -50,7 +76,7 @@ public sealed class DevicePoller : BackgroundService
         if (driver is null)
         {
             Fail(device, new DeviceReadException("Other", $"This agent has no driver for '{device.DriverKey}'. Install a newer agent."));
-            return;
+            return new RoundResult(1, 0, 0, 1);
         }
 
         DeviceReading reading;
@@ -62,17 +88,17 @@ public sealed class DevicePoller : BackgroundService
         catch (DeviceReadException ex)
         {
             Fail(device, ex);
-            return;
+            return new RoundResult(1, 0, 0, 1);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return new RoundResult(1, 0, 0, 0);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Reading {Device} failed unexpectedly.", device.Name);
             Fail(device, new DeviceReadException("Other", "The machine could not be read."));
-            return;
+            return new RoundResult(1, 0, 0, 1);
         }
 
         var before = _state.Get(device.DeviceId);
@@ -115,27 +141,49 @@ public sealed class DevicePoller : BackgroundService
             _logger.LogInformation("Took {Count} punches from {Device}.", selection.New.Count, device.Name);
             _signal.Set();
         }
+
+        return new RoundResult(1, selection.New.Count, 0, 0);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var config = _runtime.Config;
-
-            // A folder of exported files is not a machine: the FolderPoller takes it.
-            await Task.WhenAll(config.Devices.Where(d => d.DriverKey != AgentProtocol.FolderDriver).Select(d => PollAsync(d, config, stoppingToken)));
             try
             {
-                // With nothing to read yet, look again soon: the first configuration is on its way.
-                var seconds = config.Devices.Count == 0 ? 5 : Math.Clamp(config.PollIntervalSeconds, 5, 3600);
-                await Task.Delay(TimeSpan.FromSeconds(seconds), stoppingToken);
+                // A folder of exported files is not a machine: the FolderPoller takes it.
+                await RunRoundAsync(stoppingToken);
+                await WaitForNextRoundAsync(stoppingToken);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
         }
+    }
+
+    // The wait is told to the server (the agent's next extraction time) and starts again from now when a Sync now has just read the machines.
+    private async Task WaitForNextRoundAsync(CancellationToken cancellationToken)
+    {
+        var due = DateTimeOffset.Now + Interval();
+        while (true)
+        {
+            _runtime.SetNextRound(Source, _runtime.Config.Devices.Any(d => d.DriverKey != AgentProtocol.FolderDriver) ? due : null);
+            var left = due - DateTimeOffset.Now;
+            if (left <= TimeSpan.Zero || !await _wake.WaitAsync(left, cancellationToken))
+            {
+                return;
+            }
+
+            due = DateTimeOffset.Now + Interval();
+        }
+    }
+
+    // With nothing to read yet, look again soon: the first configuration is on its way.
+    private TimeSpan Interval()
+    {
+        var config = _runtime.Config;
+        return TimeSpan.FromSeconds(config.Devices.Count == 0 ? 5 : Math.Clamp(config.PollIntervalSeconds, 5, 3600));
     }
 
     private void Fail(AgentDeviceAssignment device, DeviceReadException error)

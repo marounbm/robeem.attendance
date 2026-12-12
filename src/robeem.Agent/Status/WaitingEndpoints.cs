@@ -37,7 +37,7 @@ public static class WaitingEndpoints
         string Link(int? onDevice, int toPage, int size) =>
             "/waiting?" + (onDevice is { } id ? $"device={N(id)}&amp;" : string.Empty) + $"page={N(toPage)}&amp;pageSize={N(size)}";
 
-        var page = StatusEndpoints.StartPage("Punches waiting - Robeem agent", refresh: false);
+        var page = StatusEndpoints.StartPage("Punches waiting - robeem agent", refresh: false);
         page.Append("<p><a href=\"/\">&larr; Back to the status page</a></p><h1>Punches waiting to be sent</h1>")
             .Append("<p class=\"muted\">These punches were read from the machines and are saved on this computer. They go to the server in this order ")
             .Append("as soon as it can be reached, and leave this list when it has confirmed them. They are also still on the machine: the agent never clears it.</p>");

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using robeem.Agent.Cloud;
 using robeem.Agent.Storage;
 using robeem.Contracts.Attendance.Agent;
@@ -14,13 +15,17 @@ public sealed class HeartbeatWorker : BackgroundService
     private readonly AgentRuntime _runtime;
     private readonly AgentStateStore _state;
     private readonly ILogger<HeartbeatWorker> _logger;
+    private readonly SyncNowCoordinator? _sync;
+    private readonly HeartbeatSignal? _wake;
 
-    public HeartbeatWorker(CloudClient cloud, AgentRuntime runtime, AgentStateStore state, ILogger<HeartbeatWorker> logger)
+    public HeartbeatWorker(CloudClient cloud, AgentRuntime runtime, AgentStateStore state, ILogger<HeartbeatWorker> logger, SyncNowCoordinator? sync = null, HeartbeatSignal? wake = null)
     {
         _cloud = cloud;
         _runtime = runtime;
         _state = state;
         _logger = logger;
+        _sync = sync;
+        _wake = wake;
     }
 
     /// <summary>Asks the server for the configuration and tells it how things are. Public so a test can drive a round without the timer.</summary>
@@ -37,6 +42,9 @@ public sealed class HeartbeatWorker : BackgroundService
         _runtime.ConfigReceived(config);
         _state.Keep(config.Devices.Select(d => d.DeviceId).ToList());
 
+        // A person pressed Sync now: it runs on its own, so this heartbeat is not held up by it.
+        _sync?.Observe(config.SyncRequest, cancellationToken);
+
         var statuses = config.Devices
             .Select(d => _state.Get(d.DeviceId))
             .Where(s => s.ConnectionState is "Connected" or "Unreachable")
@@ -52,6 +60,9 @@ public sealed class HeartbeatWorker : BackgroundService
         {
             AgentVersion = typeof(HeartbeatWorker).Assembly.GetName().Version?.ToString(3) ?? string.Empty,
             MachineName = Environment.MachineName,
+            Platform = RuntimeInformation.RuntimeIdentifier,
+            NextExtractionAt = _runtime.NextExtractionAt,
+            SyncReport = _runtime.SyncReport,
             Devices = statuses,
         };
 
@@ -73,7 +84,16 @@ public sealed class HeartbeatWorker : BackgroundService
             await RunOnceAsync(stoppingToken);
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(_runtime.Config.HeartbeatIntervalSeconds, 5, 600)), stoppingToken);
+                // A finished Sync now wakes it, so the server hears of it at once.
+                var pause = TimeSpan.FromSeconds(Math.Clamp(_runtime.Config.HeartbeatIntervalSeconds, 5, 600));
+                if (_wake is null)
+                {
+                    await Task.Delay(pause, stoppingToken);
+                }
+                else
+                {
+                    await _wake.WaitAsync(pause, stoppingToken);
+                }
             }
             catch (OperationCanceledException)
             {

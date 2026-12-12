@@ -7,24 +7,36 @@ over an outbound, encrypted connection. It keeps what it could not send and send
 ```
  office computer                                      robeem (cloud)
 ┌─────────────────────────────┐  HTTPS, outbound   ┌────────────────────────────────┐
-│ robeem.Agent (Windows service)│ ───────────────▶ │ api/agent/{tenant}/config      │
+│ robeem.Agent (a service)      │ ───────────────▶ │ api/agent/{tenant}/config      │
 │  reads each machine over TCP  │  Bearer token    │                  /heartbeat    │
 │  queue on disk (outbox)       │                  │                  /punches      │
 │  status page 127.0.0.1:5199   │                  │ → raw → normalized → days      │
 └─────────────────────────────┘                  └────────────────────────────────┘
 ```
 
+## Platforms
+
+The agent is published for the systems an office computer may run. **Agents → Download agent** offers each one the server has published.
+
+| Platform | Key | Installer in the package | Runs as |
+|---|---|---|---|
+| Windows 64-bit | `win-x64` | `robeem-agent-win-x64.msi` (in a zip with `agent.bin`) | Windows service `RobeemAgent` |
+| Windows 32-bit | `win-x86` | `robeem-agent-win-x86.msi` (in a zip with `agent.bin`) | Windows service `RobeemAgent` |
+| Linux 64-bit, ARM 64-bit | `linux-x64`, `linux-arm64` | `.tar.gz` with `install.sh` and `agent.bin` inside | systemd service `robeem-agent` (user `robeem-agent`) |
+| macOS Apple silicon, Intel | `osx-arm64`, `osx-x64` | `.tar.gz` with `install.sh` and `agent.bin` inside | launchd daemon `com.robeem.agent` |
+
 ## One-time, on the server (whoever runs robeem.Api)
 
-1. Publish the agent: `.\scripts\publish-agent.ps1` (self-contained Windows x64, about 100 MB; the office computer needs no .NET).
-   It publishes the agent and builds `installer/robeem.Agent.Installer.wixproj` (WiX, restored from NuGet) around it into
-   `robeem-agent-win-x64.msi`, written to `src/robeem.Api/agent-packages` (the Api's `Agent:PackagesFolder`; relative paths start at the
-   Api's content root). Nothing of any tenant is in it. `-Version 1.2.0` sets the MSI's version: a newer one upgrades an installed agent,
-   the same one replaces it.
+1. Publish the agent: `.\scripts\publish-agent.ps1` (self-contained, about 100 MB per platform; the office computer needs no .NET).
+   `-Platform win-x86` (or any key above) publishes one platform only. For Windows it publishes the agent and builds
+   `installer/robeem.Agent.Installer.wixproj` (WiX, restored from NuGet) around it into the MSI; for Linux and macOS it makes a
+   `robeem-agent-<key>.tar.gz` of `installer/linux` or `installer/macos` and the program. The files are written to
+   `src/robeem.Api/agent-packages` (the Api's `Agent:PackagesFolder`; relative paths start at the Api's content root). Nothing of any
+   tenant is in them. `-Version 1.2.0` sets the MSI's version: a newer one upgrades an installed agent, the same one replaces it. The
+   32-bit and 64-bit MSIs are different products to Windows Installer (each has its own upgrade code); install one of them on a computer.
 2. Outside Development, set `Agent:PublicApiBaseUrl` to the Api's public **https** address. A package is refused (409) rather than made
    with an `http` address, because the agent's token travels in every request.
-3. Restart the Api once so that the catalog gets the new connector, **ZKTeco machine (office agent)** (`zkteco-agent`). The migration
-   `AddAttendanceAgents` is applied at startup like every other.
+3. Restart the Api once so that the migrations (`AddAttendanceAgents`, `AddAgentSyncNow`) are applied at startup like every other.
 
 ## For each office (an integration administrator, in robeem)
 
@@ -34,17 +46,57 @@ over an outbound, encrypted connection. It keeps what it could not send and send
    ZKTeco machine choose *No types* unless you know its check-in/check-out keys are used correctly: the punches are then typed in order and
    marked as inferred.
 3. Map the machine's user ids to employees on the device page (as for any device).
-4. **Agents → Download agent.** The package is a zip of the MSI, the `agent.json` made for this tenant and agent (address, tenant, agent
-   key, a new token) and a README. Downloading a package again gives the agent a **new token; the one installed before stops working**.
-5. On the office computer: **unzip the whole package**, then double-click `robeem-agent-win-x64.msi` and accept the administrator prompt
-   (silent: `msiexec /i robeem-agent-win-x64.msi /qn` from an administrator prompt, in the folder). It installs the Windows service
-   `RobeemAgent` (starts with the computer, restarts after a failure), copies the `agent.json` that lies beside the installer to the install
-   folder (`C:\Program Files\Robeem Agent`) and restricts it to the system and administrators. No PowerShell and no execution policy are
-   involved. An `agent.json` that is missing or unusable stops the install with nothing left behind.
+4. **Agents → Download agent → (the office computer's system).** The package holds the installer and `agent.bin`: the configuration made
+   for this tenant and agent (address, tenant, agent key, a new token), **encrypted**, so the token is not readable text. There is no
+   README: the steps are on the Agents screen and below. Downloading a package again gives the agent a **new token; the one installed
+   before stops working**.
+5. Install, on the office computer, from the **whole** unpacked package (the installer reads `agent.bin` from beside itself):
+   - **Windows:** unzip, double-click `robeem-agent-win-x64.msi` (or `-win-x86.msi`) and accept the administrator prompt (silent:
+     `msiexec /i robeem-agent-win-x64.msi /qn` from an administrator prompt, in the folder). It installs the service `RobeemAgent` (starts
+     with the computer, restarts after a failure) and imports `agent.bin` into the install folder (`C:\Program Files\robeem Agent`), sealed
+     to that computer (Windows data protection) and restricted to the system and administrators. No PowerShell and no execution policy are
+     involved. An `agent.bin` that is missing or unusable stops the install with nothing left behind.
+   - **Linux:** `tar xzf robeem-agent-<tenant>-<key>-linux-x64.tar.gz && cd robeem-agent && sudo ./install.sh`. It installs the program in
+     `/opt/robeem-agent`, makes the system user `robeem-agent`, imports `agent.bin` (mode 0600), and enables the systemd service
+     `robeem-agent`. The queue and logs are in `/var/lib/robeem-agent`. A watched folder must be readable and writable by `robeem-agent`.
+     Needs systemd, and the usual system libraries of .NET (OpenSSL).
+   - **macOS:** `tar xzf robeem-agent-<tenant>-<key>-osx-arm64.tar.gz && cd robeem-agent && sudo ./install.sh`. It installs the program in
+     `/usr/local/robeem-agent`, clears the download quarantine mark (the program is not signed by Apple), imports `agent.bin`, and starts
+     the launchd daemon `com.robeem.agent`. The queue and logs are in `/Library/Application Support/robeem Agent`.
 6. Open `http://127.0.0.1:5199/` on that computer.
 
-Update: run a newer MSI with a package's `agent.json` beside it. Uninstall: *Settings → Apps → Robeem Attendance Agent* (it removes the
-service and `agent.json`; `%ProgramData%\Robeem Agent`, the queue, is kept).
+Update: run a newer installer with a package's `agent.bin` beside it. Uninstall: Windows, *Settings → Apps → robeem Attendance Agent* (it
+removes the service and `agent.bin`; `%ProgramData%\robeem Agent`, the queue, is kept); Linux and macOS, `sudo ./uninstall.sh` from the
+unpacked folder (the queue and logs are kept).
+
+**How `agent.bin` is protected.** The package's file is AES-256-GCM encrypted with a key compiled into every agent, because the agent has
+to open it with no one typing anything. That keeps the token unreadable in a zip, an e-mail or a folder; it does not stop someone who takes
+the agent program apart. The copy the installer keeps on the office computer is sealed again to that computer (Windows) or readable only by
+its owner (Linux, macOS), so the installed token does not rest on that key. An `agent.json` left by an earlier package is still read when
+there is no `agent.bin`, and is deleted when one is imported.
+
+## Next extraction, and Sync now
+
+The **Agents** screen shows each agent's **next extraction**: when it will next read its machines and folders (every 60 seconds; the agent
+reports it with each heartbeat, so it is the agent's own clock and it shows only while the agent is online).
+
+**Sync now** asks the agent to read its machines and folders at once and send what it finds, instead of waiting for the next round. The
+agent only calls out, so the request waits for its next call (every 30 seconds): it starts within about half a minute. The button is off
+for an agent that is switched off or not online, and while an earlier request waits. The screen shows the request waiting, then what the
+agent did ("Last sync …: took N punches …").
+
+What is written, so that it can be found afterwards:
+
+- **The agent's log** (below): `Sync now requested from the server by <name> (request N, asked <time>). Reading the machines and folders.`,
+  then the usual lines for each machine and file (`Took 2 punches from Front door.`, `Sent export.csv from Exports: 5 punches.`), then
+  `Sync now N finished: Looked at 2 machines and folders: took 7 punches from 1 file; 0 punches are still waiting to be sent.` (a warning,
+  `finished with problems`, when a machine could not be read or punches are still waiting after a minute).
+- **The server's audit log** (`AgentChanged`): who asked, and the agent's one-sentence summary when it reports. The Api's log has the same
+  two lines.
+- **The status page** on the office computer: *Next extraction* (also per machine) and the last Sync now.
+
+A request is run once, however many times the server repeats it, and not again after the agent restarts. A machine is never read twice at
+the same time: a Sync now that coincides with the timer waits for it.
 
 ## A folder of exported files (instead of a machine)
 
@@ -74,18 +126,18 @@ What the agent does, every round (the server's poll interval, 60 seconds):
 - If the file was sent but could not be zipped away, it stays and is **not sent a second time**; after a restart it would be sent again,
   which the server shows as a repeat and normalization ignores (raw storage tolerates duplicates).
 
-The status page shows the folder like a machine, marked *(folder)*: its path, whether it can be opened, and how many **files** wait. The
-service runs as the local system account, so the folder must be a **local path**, or a share that computer account may read and write; a
-mapped drive letter (`Z:`) does not exist for the service. If the folder cannot be opened the agent says *FolderNotFound* and the Devices
-screen shows the reason.
+The status page shows the folder like a machine, marked *(folder)*: its path, whether it can be opened, and how many **files** wait. On
+Windows the service runs as the local system account, so the folder must be a **local path**, or a share that computer account may read and
+write; a mapped drive letter (`Z:`) does not exist for the service. If the folder cannot be opened the agent says *FolderNotFound* and the
+Devices screen shows the reason.
 
 ## What you see
 
 | Where | What |
 |---|---|
-| **Agents** (cloud) | Online / Offline / not installed yet, last seen, the computer and version, how many devices, when its package was issued |
+| **Agents** (cloud) | Online / Offline / not installed yet, last seen, **next extraction**, the computer, platform and version, how many devices, when its package was issued, **Sync now** and its last result |
 | **Devices** (cloud) | *Read by* (agent and address), *Machine* (Connected, Unreachable with the reason, not reported), *Last extraction*, *Punches (last / total)* |
-| `http://127.0.0.1:5199/` (office) | Server reachable, punches waiting to be sent, and per machine: connection, last extraction, taken (last / total), delivered, waiting, firmware. `/status.json` is the same as data |
+| `http://127.0.0.1:5199/` (office) | Server reachable, next extraction, the last Sync now, punches waiting to be sent, and per machine: connection, last and next extraction, taken (last / total), delivered, waiting, firmware. `/status.json` is the same as data |
 | `http://127.0.0.1:5199/waiting` (office) | The punches waiting to be sent, a page at a time (10 to 200), in the order they will go: machine, user id, time, type, when taken. Linked from the waiting counts on the status page (`?device=` for one machine). Read only |
 
 *Last extraction* is when punches were last taken from the machine, and the count is how many that took. A round that finds nothing new
@@ -102,20 +154,22 @@ changes neither; the heartbeat (every 30 seconds) says the agent and the machine
 - A machine that cannot be reached is shown *Unreachable* with a fixed reason (refused, timeout, key not accepted, unreadable answer);
   the other machines are still read.
 - Times are the machine's own clock, with no offset. The server reads them in the device's time zone.
-- Data folder: `%ProgramData%\Robeem Agent` (`state.json`, `outbox\`, `rejected\`, `config-cache.json`). The configuration the server
-  sent is cached there, so the agent keeps reading its machines while the server is out of reach.
+- Data folder: `%ProgramData%\robeem Agent` on Windows, `/var/lib/robeem-agent` on Linux, `/Library/Application Support/robeem Agent` on
+  macOS (`state.json`, `sync-state.json`, `outbox\`, `rejected\`, `config-cache.json`, `logs\`). The configuration the server sent is
+  cached there, so the agent keeps reading its machines while the server is out of reach.
 
 ## The agent's log
 
-The service writes a log file, **one file a day**, to `%ProgramData%\Robeem Agent\logs\agent-yyyyMMdd.log` (for example
-`C:\ProgramData\Robeem Agent\logs\agent-20261212.log`), beside the queue. Only the **last ten days are kept**: older files are deleted when
+The service writes a log file, **one file a day**, to `logs\agent-yyyyMMdd.log` in the data folder (on Windows, for example
+`C:\ProgramData\robeem Agent\logs\agent-20261212.log`), beside the queue. Only the **last ten days are kept**: older files are deleted when
 the service starts and every six hours after, by the date in the file name. A line reads
 `2026-12-12 09:30:00.123 +02:00 [WRN] robeem.Agent.Sync.FolderPoller: ...`.
 
-It holds what the agent did and what went wrong: punches taken from a machine, files sent, a machine or folder that could not be read, a
-server that did not answer or did not accept the token, a file or batch that was refused, and the reason an agent **did not start** (for
-example an `agent.json` that is missing or unusable). It never holds the agent's token. The framework's own messages (every HTTP request,
-the listening address) are left out. If the status page at `http://127.0.0.1:5199/` does not open, this file says why.
+It holds what the agent did and what went wrong: punches taken from a machine, files sent, every Sync now (asked, and finished), a machine or
+folder that could not be read, a server that did not answer or did not accept the token, a file or batch that was refused, and the reason
+an agent **did not start** (for example an `agent.bin` that is missing or cannot be opened). It never holds the agent's token. The
+framework's own messages (every HTTP request, the listening address) are left out. If the status page at `http://127.0.0.1:5199/` does not
+open, this file says why. On Linux, `journalctl -u robeem-agent` has the service's console output as well.
 
 ## A machine's communication key
 
@@ -133,14 +187,19 @@ The name is the device's id as set up in robeem.
 - **Verified against the ZKTeco simulator only** (`ZkSimulatorTests`, opt in). The framing and checksum follow pyzk and node-zklib, and the
   communication-key proof follows pyzk, but a real machine's firmware may differ. A machine with a communication key, a record format
   other than 40 bytes, or a log larger than one packet is untested. Try one real machine before relying on it.
+- **Installing on the other systems is not verified.** The Windows 32-bit MSI, the Linux archives (`install.sh`, the systemd unit) and the
+  macOS archives (`install.sh`, the launchd plist) are built by `publish-agent.ps1` and the packages are tested (contents, modes, the
+  sealed configuration), but they have not been installed on a real computer of that kind. The installers need one try each; the macOS
+  agent is also not signed or notarized, so a download that keeps its quarantine mark is held back by Gatekeeper.
 - Not built: updating the agent from the server, a list of a machine's users to help map employee ids, real-time push, a history of every
-  extraction (only the last and the total), other vendors' drivers (a new driver is a connector row `xxx-agent` and one `IDeviceDriver`).
+  extraction (only the last and the total), other vendors' drivers (a new driver is a connector row `xxx-agent` and one `IDeviceDriver`),
+  Windows on ARM, and a Sync now that starts in less than a heartbeat (the agent has to call to hear of it).
 
 ## Tests
 
-`dotnet test robeem.attendance.slnx` covers the protocol bytes, the queue and state, the whole agent flow (outage, refusals, restart), the
-Api's agent endpoints and the package, the gateway against a database, and the Devices and Agents screens. Against a running machine or
-the simulator:
+`dotnet test robeem.attendance.slnx` covers the protocol bytes, the queue and state, the whole agent flow (outage, refusals, restart, Sync
+now), the sealed configuration and its import, the Api's agent endpoints and the packages of each platform, the gateway against a database,
+and the Devices and Agents screens. Against a running machine or the simulator:
 
 ```
 dotnet test robeem.attendance.slnx --filter "FullyQualifiedName~ZkSimulatorTests" -e ROBEEM_TEST_ZK=localhost:4370 -e ROBEEM_TEST_ZK_HTTP=http://localhost:3030

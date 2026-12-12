@@ -1,18 +1,31 @@
+using System.Formats.Tar;
 using System.IO.Compression;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using robeem.Application.Attendance;
+using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Api.Attendance.Agents;
 
 /// <summary>
-/// Makes the zip an administrator downloads: the published installer (an MSI that installs the agent as a Windows service), with the one
-/// file that makes it this tenant's agent (<c>agent.json</c>: the address to call, the tenant, the agent's key and its token). The installer
-/// copies that file from beside itself, so the package has to be unzipped before the installer is run.
+/// Makes what an administrator downloads for an agent: the published installer of the chosen platform, with the one file that makes it
+/// this tenant's agent, <c>agent.bin</c> (the address to call, the tenant, the agent's key and its token, sealed by
+/// <see cref="AgentConfigProtection"/> so the token is not readable text). For Windows that is a zip of the MSI and <c>agent.bin</c>, which
+/// the MSI reads from beside itself. For Linux and macOS it is the published <c>.tar.gz</c> with <c>agent.bin</c> put inside, next to
+/// <c>install.sh</c>, which reads it from there.
 /// </summary>
 public sealed class AgentPackageBuilder
 {
+    private const UnixFileMode ExecutableMode =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+        UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+        UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+
+    private const UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    // Files of a published tar.gz that must be runnable on the computer it is unpacked on, whatever the computer that made the archive lost.
+    private static readonly string[] Executables = ["robeem.Agent", "install.sh", "uninstall.sh"];
+
     private readonly AgentPackageOptions _options;
     private readonly IHostEnvironment _environment;
 
@@ -22,11 +35,11 @@ public sealed class AgentPackageBuilder
         _environment = environment;
     }
 
-    /// <summary>The published agent installer, or null when this server has none.</summary>
-    public string? FindInstaller()
+    /// <summary>The published installer of <paramref name="platform"/>, or null when this server has none.</summary>
+    public string? FindInstaller(AgentPlatform platform)
     {
         var folder = Path.IsPathRooted(_options.PackagesFolder) ? _options.PackagesFolder : Path.Combine(_environment.ContentRootPath, _options.PackagesFolder);
-        var path = Path.Combine(folder, AgentPackageOptions.InstallerName);
+        var path = Path.Combine(folder, platform.InstallerFile);
         return File.Exists(path) ? path : null;
     }
 
@@ -39,53 +52,86 @@ public sealed class AgentPackageBuilder
         return isHttps || _environment.IsDevelopment() ? baseUrl : null;
     }
 
-    public byte[] Build(string installerPath, string apiBaseUrl, string tenantId, AgentCredentials agent)
+    public AgentPackage Build(AgentPlatform platform, string installerPath, string apiBaseUrl, string tenantId, AgentCredentials agent)
+    {
+        var config = AgentConfigProtection.Protect(JsonSerializer.SerializeToUtf8Bytes(
+            new { Agent = new { BaseUrl = apiBaseUrl, TenantId = tenantId, agent.AgentKey, agent.Token, agent.Name } },
+            new JsonSerializerOptions { WriteIndented = true }));
+        var baseName = $"robeem-agent-{tenantId}-{agent.AgentKey}-{platform.Key}";
+
+        return platform.Kind == AgentInstallerKind.Msi
+            ? new AgentPackage(BuildZip(platform, installerPath, config), "application/zip", $"{baseName}.zip")
+            : new AgentPackage(BuildTarGz(installerPath, config), "application/gzip", $"{baseName}.tar.gz");
+    }
+
+    private static byte[] BuildZip(AgentPlatform platform, string installerPath, byte[] config)
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
             // An MSI is compressed already.
-            var installer = zip.CreateEntry(AgentPackageOptions.InstallerName, CompressionLevel.NoCompression);
+            var installer = zip.CreateEntry(platform.InstallerFile, CompressionLevel.NoCompression);
             using (var from = File.OpenRead(installerPath))
             using (var to = installer.Open())
             {
                 from.CopyTo(to);
             }
 
-            Add(zip, "agent.json", JsonSerializer.Serialize(
-                new { Agent = new { BaseUrl = apiBaseUrl, TenantId = tenantId, agent.AgentKey, agent.Token, agent.Name } },
-                new JsonSerializerOptions { WriteIndented = true }));
-            Add(zip, "README.txt", Readme(agent.Name, apiBaseUrl, tenantId));
+            var entry = zip.CreateEntry(AgentConfigProtection.FileName, CompressionLevel.NoCompression);
+            using var stream = entry.Open();
+            stream.Write(config);
         }
 
         return output.ToArray();
     }
 
-    private static void Add(ZipArchive zip, string name, string text)
+    // The published archive is copied entry by entry (it is not read whole into memory) with agent.bin added next to install.sh.
+    private static byte[] BuildTarGz(string archivePath, byte[] config)
     {
-        var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
-        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        writer.Write(text.ReplaceLineEndings("\r\n"));
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var writer = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: true))
+        using (var input = File.OpenRead(archivePath))
+        using (var unzip = new GZipStream(input, CompressionMode.Decompress))
+        using (var reader = new TarReader(unzip))
+        {
+            var folder = string.Empty;
+            while (reader.GetNextEntry() is { } entry)
+            {
+                if (entry.EntryType != TarEntryType.RegularFile)
+                {
+                    writer.WriteEntry(entry);
+                    continue;
+                }
+
+                var name = entry.Name.Replace('\\', '/');
+                var leaf = name[(name.LastIndexOf('/') + 1)..];
+                if (leaf == "install.sh")
+                {
+                    folder = name[..(name.Length - leaf.Length)];
+                }
+
+                // The writer needs the size of a file before it writes it, which a stream read out of a compressed archive cannot say:
+                // the file is held (one at a time) and written from memory.
+                var content = new MemoryStream();
+                entry.DataStream?.CopyTo(content);
+                content.Position = 0;
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
+                {
+                    Mode = Array.IndexOf(Executables, leaf) >= 0 ? ExecutableMode : entry.Mode,
+                    ModificationTime = entry.ModificationTime,
+                    DataStream = content,
+                });
+            }
+
+            var bin = new PaxTarEntry(TarEntryType.RegularFile, folder + AgentConfigProtection.FileName)
+            {
+                Mode = PrivateFileMode,
+                DataStream = new MemoryStream(config),
+            };
+            writer.WriteEntry(bin);
+        }
+
+        return output.ToArray();
     }
-
-    private static string Readme(string name, string apiBaseUrl, string tenantId) => $"""
-        Robeem attendance agent - {name}
-
-        This package is made for tenant '{tenantId}' and talks to {apiBaseUrl}. agent.json holds the
-        agent's token: keep the folder private, and do not copy it to another computer. Download a new
-        package from the Agents screen if you need another agent; a new package for the same agent
-        replaces its token, and the old one stops working.
-
-        Install (Windows, on a computer that can reach the punch machines):
-          1. Unzip this package (all of it: the installer reads agent.json from beside itself).
-          2. Double-click {AgentPackageOptions.InstallerName} and accept the administrator prompt.
-             Silent, from an administrator prompt in the folder:  msiexec /i {AgentPackageOptions.InstallerName} /qn
-          3. Open http://127.0.0.1:5199/ on that computer to see the machines, their last extraction
-             and how many punches were taken.
-
-        The machines are added and changed on the Devices screen of robeem, not here.
-        Update: run the newer installer with a package's agent.json beside it; it replaces the old version.
-        Uninstall: Settings > Apps > Robeem Attendance Agent > Uninstall (the agent's queue in
-        %ProgramData%\Robeem Agent is kept).
-        """;
 }

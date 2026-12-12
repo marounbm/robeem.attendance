@@ -1,0 +1,4 @@
+# Shell scripts and service files run on Linux and macOS: they must keep LF line endings, whatever the checkout's setting.
+*.sh text eol=lf
+installer/linux/robeem-agent.service text eol=lf
+installer/macos/com.robeem.agent.plist text eol=lf

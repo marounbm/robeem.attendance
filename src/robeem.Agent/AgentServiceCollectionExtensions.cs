@@ -30,9 +30,15 @@ public static class AgentServiceCollectionExtensions
         });
         services.AddSingleton(new LogSettings(dataFolder));
         services.AddHostedService<LogRetentionWorker>();
+        services.AddSingleton<HeartbeatSignal>();
+
+        // The pollers are also what a Sync now runs, so the host and the coordinator must share one of each.
+        services.AddSingleton<DevicePoller>();
+        services.AddSingleton<FolderPoller>();
+        services.AddSingleton<SyncNowCoordinator>();
         services.AddHostedService<HeartbeatWorker>();
-        services.AddHostedService<DevicePoller>();
-        services.AddHostedService<FolderPoller>();
+        services.AddHostedService(provider => provider.GetRequiredService<DevicePoller>());
+        services.AddHostedService(provider => provider.GetRequiredService<FolderPoller>());
         services.AddHostedService<OutboxSender>();
         return services;
     }

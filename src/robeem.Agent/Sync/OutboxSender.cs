@@ -72,6 +72,19 @@ public sealed class OutboxSender : BackgroundService
             {
                 return;
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The queue's disk is busy or briefly refused a file: the sender must not die of it, or nothing would ever be sent again.
+                _logger.LogWarning("The queue could not be read or changed ({Message}). Trying again shortly.", ex.Message);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
         }
     }
 }
