@@ -1,0 +1,71 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <!--
+    Installs the office agent as the Windows service "RobeemAgent" (starts with the computer, restarts after a failure) and removes it
+    again. The MSI holds nothing of any tenant: the package the Api hands out puts this MSI next to the agent.json made for the tenant and
+    the agent, and the agent itself copies that file (the token is in it) to the install folder, restricted to the system and
+    administrators (ConfigImport). The agent's queue in %ProgramData%\Robeem Agent is kept when the agent is uninstalled.
+  -->
+  <Package Name="Robeem Attendance Agent"
+           Manufacturer="robeem"
+           Version="$(AgentVersion)"
+           UpgradeCode="6f0d9b59-5c1e-4c1b-9a53-3d6a0b7a2e41"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Language="1033">
+
+    <SummaryInformation Description="Reads attendance machines on this network and sends their punches to robeem." />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of the Robeem Attendance Agent is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Robeem Agent">
+
+        <Component Id="AgentService" Guid="*">
+          <File Id="AgentExe" Source="$(AgentPublishDir)\robeem.Agent.exe" KeyPath="yes" />
+
+          <ServiceInstall Id="AgentServiceInstall"
+                          Name="RobeemAgent"
+                          DisplayName="Robeem Attendance Agent"
+                          Description="Reads attendance machines on this network and sends their punches to robeem."
+                          Type="ownProcess"
+                          Start="auto"
+                          ErrorControl="normal"
+                          Account="LocalSystem" />
+          <ServiceControl Id="AgentServiceControl" Name="RobeemAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <util:ServiceConfig ServiceName="RobeemAgent"
+                              FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="5"
+                              ResetPeriodInDays="1" />
+
+          <!-- agent.json is not an installed file (the agent copies it), so uninstalling must remove the token explicitly. -->
+          <RemoveFile Id="RemoveAgentConfig" Name="agent.json" On="uninstall" />
+        </Component>
+
+        <!-- Whatever else the published folder holds, apart from files that belong to a tenant or to a build. -->
+        <Files Include="$(AgentPublishDir)\**">
+          <Exclude Files="$(AgentPublishDir)\robeem.Agent.exe" />
+          <Exclude Files="$(AgentPublishDir)\agent.json" />
+          <Exclude Files="$(AgentPublishDir)\devices.local.json" />
+          <Exclude Files="$(AgentPublishDir)\*.pdb" />
+        </Files>
+
+      </Directory>
+    </StandardDirectory>
+
+    <!-- After the files are in place and before the service is started. The exit code of the agent decides: a package with no usable agent.json stops the install. -->
+    <CustomAction Id="ImportAgentConfig"
+                  FileRef="AgentExe"
+                  ExeCommand="--import-config-beside &quot;[OriginalDatabase]&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="ImportAgentConfig" After="InstallFiles" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

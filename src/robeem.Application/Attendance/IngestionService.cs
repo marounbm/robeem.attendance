@@ -76,6 +76,9 @@ public sealed class IngestionService : IIngestionService
     public Task<AttendanceIngestionResult?> IngestUploadedFileAsync(int integrationId, string filePath, string fileName, int? uploadedById, CancellationToken cancellationToken) =>
         IngestFileAsync(integrationId, null, filePath, AttendanceBatchType.ManualUpload, new UploadedFileSource(fileName, uploadedById), cancellationToken);
 
+    public Task<AttendanceIngestionResult?> IngestAgentFileAsync(int integrationId, int? connectionId, int deviceId, string filePath, string fileName, CancellationToken cancellationToken) =>
+        IngestFileAsync(integrationId, connectionId, filePath, AttendanceBatchType.ManualUpload, new UploadedFileSource(fileName, null), cancellationToken, deviceId);
+
     public Task<AttendanceIngestionResult?> IngestWebhookPayloadAsync(int integrationId, int? connectionId, string filePath, CancellationToken cancellationToken) =>
         IngestFileAsync(integrationId, connectionId, filePath, AttendanceBatchType.Webhook, null, cancellationToken);
 
@@ -209,7 +212,7 @@ public sealed class IngestionService : IIngestionService
         }
     }
 
-    private async Task<AttendanceIngestionResult?> IngestFileAsync(int integrationId, int? connectionId, string filePath, AttendanceBatchType batchType, UploadedFileSource? upload, CancellationToken cancellationToken)
+    private async Task<AttendanceIngestionResult?> IngestFileAsync(int integrationId, int? connectionId, string filePath, AttendanceBatchType batchType, UploadedFileSource? upload, CancellationToken cancellationToken, int? attributeToDeviceId = null)
     {
         var integration = await _db.AttendanceIntegrations
             .Include(i => i.Connections)
@@ -302,7 +305,7 @@ public sealed class IngestionService : IIngestionService
                 transactions = (await adapter.RetrieveAttendanceTransactionsAsync(config, null, cancellationToken)).Transactions;
             }
 
-            await _writer.AddTransactionsAsync(integration, batch, vendorKey, transactions, cancellationToken);
+            await _writer.AddTransactionsAsync(integration, batch, vendorKey, transactions, cancellationToken, attributeToDeviceId);
             await _db.SaveChangesAsync(cancellationToken);
             return ToResult(batch, sha256, sameFileUploadedAt);
         }

@@ -1,0 +1,21 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    The MSI of the office agent. Build it with scripts/publish-agent.ps1, which publishes the agent first and passes AgentPublishDir
+    (the published folder) and AgentVersion.
+  -->
+  <PropertyGroup>
+    <OutputName>robeem-agent-win-x64</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <AgentPublishDir Condition="'$(AgentPublishDir)' == ''">$(MSBuildThisFileDirectory)..\artifacts\agent-publish</AgentPublishDir>
+    <AgentVersion Condition="'$(AgentVersion)' == ''">1.0.0</AgentVersion>
+    <!-- ICE61 objects to AllowSameVersionUpgrades, which is wanted: installing the same build again replaces it. -->
+    <SuppressIces>ICE61</SuppressIces>
+    <DefineConstants>$(DefineConstants);AgentPublishDir=$(AgentPublishDir);AgentVersion=$(AgentVersion)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

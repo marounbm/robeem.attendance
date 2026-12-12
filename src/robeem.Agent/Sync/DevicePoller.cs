@@ -122,7 +122,9 @@ public sealed class DevicePoller : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             var config = _runtime.Config;
-            await Task.WhenAll(config.Devices.Select(d => PollAsync(d, config, stoppingToken)));
+
+            // A folder of exported files is not a machine: the FolderPoller takes it.
+            await Task.WhenAll(config.Devices.Where(d => d.DriverKey != AgentProtocol.FolderDriver).Select(d => PollAsync(d, config, stoppingToken)));
             try
             {
                 // With nothing to read yet, look again soon: the first configuration is on its way.

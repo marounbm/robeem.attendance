@@ -31,19 +31,7 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     public AttendanceAgentApiTests()
     {
         Directory.CreateDirectory(_folder);
-        using (var zip = ZipFile.Open(Path.Combine(_folder, AgentPackageOptions.ArchiveName), ZipArchiveMode.Create))
-        {
-            var exe = zip.CreateEntry("robeem.Agent.exe");
-            using (var writer = new StreamWriter(exe.Open()))
-            {
-                writer.Write("not really a program");
-            }
-
-            // The published archive can't set the agent up for someone else: its own agent.json is replaced.
-            var stale = zip.CreateEntry("agent.json");
-            using var staleWriter = new StreamWriter(stale.Open());
-            staleWriter.Write("{ \"Agent\": { \"Token\": \"from the archive\" } }");
-        }
+        File.WriteAllText(Path.Combine(_folder, AgentPackageOptions.InstallerName), "not really an installer");
 
         _api = TestApi.Start(services =>
         {
@@ -107,6 +95,31 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         Assert.Contains("At most 2000 punches", await rejected.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task AFileFromAFolder_IsHandedToTheGatewayWhole_WithItsName_AndNeedsTheAgentsToken()
+    {
+        var unauthorized = await FileAsync(3, "export.csv", "a,b\r\n1,2\r\n", "rbm_abc123_wrong");
+        var accepted = await FileAsync(3, "my export (1).csv", "a,b\r\n1,2\r\n", Token);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        Assert.Equal(2, (await accepted.Content.ReadFromJsonAsync<AttendanceIngestionResult>())!.RecordsIngested);
+        Assert.Equal(["file:3:my export (1).csv:a,b\r\n1,2\r\n"], _gateway.Calls);
+    }
+
+    [Fact]
+    public async Task AFileTheServerWillNotTake_Is400WithTheReason_AndAFolderThatIsNotTheAgents_Is404()
+    {
+        _gateway.FileOutcome = AgentPunchOutcome.Rejected;
+        var rejected = await FileAsync(3, "export.csv", "x", Token);
+        _gateway.FileOutcome = AgentPunchOutcome.UnknownDevice;
+        var unknown = await FileAsync(9, "export.csv", "x", Token);
+
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains("has no timestamp column", await rejected.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
     [Theory]
     [InlineData(AttendanceRoles.Employee)]
     [InlineData(AttendanceRoles.Manager)]
@@ -131,7 +144,8 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         Assert.Equal(1, _agents.TokensIssued);
 
         using var zip = new ZipArchive(await response.Content.ReadAsStreamAsync());
-        Assert.Equal(["README.txt", "agent.json", "install.ps1", "robeem.Agent.exe", "uninstall.ps1"], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));
+        Assert.Equal(["README.txt", "agent.json", AgentPackageOptions.InstallerName], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));
+        Assert.Equal("not really an installer", Read(zip, AgentPackageOptions.InstallerName));
 
         using var config = JsonDocument.Parse(Read(zip, "agent.json"));
         var agent = config.RootElement.GetProperty("Agent");
@@ -139,11 +153,11 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
             ("https://attendance.example.com", "demo", "key1", "rbm_key1_issued-token", "Office PC"),
             (agent.GetProperty("BaseUrl").GetString(), agent.GetProperty("TenantId").GetString(), agent.GetProperty("AgentKey").GetString(), agent.GetProperty("Token").GetString(), agent.GetProperty("Name").GetString()));
 
-        // The scripts install a service and lock the file that holds the token.
-        Assert.Contains("New-Service", Read(zip, "install.ps1"), StringComparison.Ordinal);
-        Assert.Contains("icacls", Read(zip, "install.ps1"), StringComparison.Ordinal);
-        Assert.Contains("robeem.Agent.exe", Read(zip, "install.ps1"), StringComparison.Ordinal);
-        Assert.Contains("http://127.0.0.1:5199/", Read(zip, "README.txt"), StringComparison.Ordinal);
+        // The installer is run, not a script, and the README says so.
+        var readme = Read(zip, "README.txt");
+        Assert.Contains(AgentPackageOptions.InstallerName, readme, StringComparison.Ordinal);
+        Assert.DoesNotContain(".ps1", readme, StringComparison.Ordinal);
+        Assert.Contains("http://127.0.0.1:5199/", readme, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -158,7 +172,7 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     [Fact]
     public async Task WhenTheServerHasNoPublishedAgent_ThePackageIs409_AndTheAgentsTokenIsLeftAlone()
     {
-        File.Delete(Path.Combine(_folder, AgentPackageOptions.ArchiveName));
+        File.Delete(Path.Combine(_folder, AgentPackageOptions.InstallerName));
 
         var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
 
@@ -171,6 +185,17 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     {
         using var reader = new StreamReader(zip.GetEntry(name)!.Open());
         return reader.ReadToEnd();
+    }
+
+    private async Task<HttpResponseMessage> FileAsync(int deviceId, string name, string content, string token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/agent/demo/files/{deviceId}?name={Uri.EscapeDataString(name)}")
+        {
+            Content = new ByteArrayContent(global::System.Text.Encoding.UTF8.GetBytes(content)),
+        };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await _api.Client.SendAsync(request);
     }
 
     private async Task<HttpResponseMessage> Agent(HttpMethod method, string url, string? token, object? body = null)
@@ -231,6 +256,8 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
 
         public AgentPunchOutcome Outcome { get; set; } = AgentPunchOutcome.Accepted;
 
+        public AgentPunchOutcome FileOutcome { get; set; } = AgentPunchOutcome.Accepted;
+
         public Task<AgentIdentity?> AuthenticateAsync(string? token, CancellationToken cancellationToken) =>
             Task.FromResult(token == Token ? new AgentIdentity(1, "abc123", "Office PC") : null);
 
@@ -244,6 +271,18 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         {
             Calls.Add($"heartbeat:{request.AgentVersion}:{request.MachineName}:{request.Devices.Count}");
             return Task.CompletedTask;
+        }
+
+        public Task<AgentFileReceipt> ReceiveFileAsync(AgentIdentity agent, int deviceId, string fileName, string filePath, string? remoteAddress, CancellationToken cancellationToken)
+        {
+            // The file is read here, while it exists: the controller deletes its temporary copy once the gateway answers.
+            Calls.Add($"file:{deviceId}:{fileName}:{File.ReadAllText(filePath)}");
+            return Task.FromResult(FileOutcome switch
+            {
+                AgentPunchOutcome.Accepted => new AgentFileReceipt(FileOutcome, new AttendanceIngestionResult { BatchId = 9, Status = "Succeeded", RecordsIngested = 2 }),
+                AgentPunchOutcome.Rejected => new AgentFileReceipt(FileOutcome, Message: "The file has no timestamp column."),
+                _ => new AgentFileReceipt(FileOutcome),
+            });
         }
 
         public Task<AgentPunchReceipt> ReceivePunchesAsync(AgentIdentity agent, AgentPunchBatch batch, string? remoteAddress, CancellationToken cancellationToken)

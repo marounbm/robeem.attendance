@@ -29,7 +29,7 @@ public sealed class AttendanceSeedTests : IDisposable
             ["generic-csv", "generic-webhook", "suprema-biostar", "zkteco"],
             db.AttendanceVendors.Select(p => p.VendorKey).OrderBy(k => k).ToArray());
         Assert.Equal(
-            ["generic-csv", "generic-webhook", "suprema-biostar", "zkteco", "zkteco-agent"],
+            ["folder-agent", "folder-zkteco-agent", "generic-csv", "generic-webhook", "suprema-biostar", "zkteco", "zkteco-agent"],
             db.AttendanceConnectorDefinitions.Select(c => c.ConnectorKey).OrderBy(k => k).ToArray());
 
         // A ZKTeco machine in an office is read by an agent, whose punches arrive in the generic webhook's JSON: the vendor's second connector.
@@ -118,7 +118,7 @@ public sealed class AttendanceSeedTests : IDisposable
         var zk = check.AttendanceVendors.Single(p => p.VendorKey == "zkteco");
         Assert.Equal(("Renamed", string.Empty), (zk.DisplayName, zk.Manufacturer));
         Assert.Equal(4, check.AttendanceVendors.Count());
-        Assert.Equal(5, check.AttendanceConnectorDefinitions.Count());
+        Assert.Equal(7, check.AttendanceConnectorDefinitions.Count());
 
         // The cleared default stays cleared: the format exists, so it is not linked again.
         Assert.Null(check.AttendanceConnectorDefinitions.Single(c => c.ConnectorKey == "generic-csv").DefaultPayloadFormatId);
@@ -226,7 +226,7 @@ public sealed class AttendanceSeedTests : IDisposable
         using var db = _database.CreateCatalog();
         var active = db.AttendanceConnectorDefinitions.Include(c => c.Vendor).Where(c => c.IsActive).ToList();
 
-        Assert.Equal(["generic-csv", "suprema-biostar", "zkteco", "zkteco-agent"], active.Select(c => c.ConnectorKey).Order());
+        Assert.Equal(["folder-agent", "folder-zkteco-agent", "generic-csv", "suprema-biostar", "zkteco", "zkteco-agent"], active.Select(c => c.ConnectorKey).Order());
         Assert.All(active, c => Assert.True(ConnectorUsability.IsUsable(c, c.Vendor!.IsActive, adapters), c.ConnectorKey));
     }
 

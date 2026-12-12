@@ -1,0 +1,6 @@
+<Project>
+  <!--
+    Deliberately empty: it stops MSBuild from reading the solution's Directory.Build.props, which adds C# settings and StyleCop to every
+    project. The installer is a WiX project, not C#, and it is not part of robeem.attendance.slnx (build it with scripts/publish-agent.ps1).
+  -->
+</Project>

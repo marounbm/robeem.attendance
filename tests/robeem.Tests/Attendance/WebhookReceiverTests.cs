@@ -167,6 +167,9 @@ public sealed class WebhookReceiverTests : IDisposable
 
         public Task<PagedResult<UploadedFileItem>> ListUploadedFilesAsync(int? integrationId, int page, int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<AttendanceIngestionResult?> IngestAgentFileAsync(int integrationId, int? connectionId, int deviceId, string filePath, string fileName, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<AttendanceIngestionResult?> IngestWebhookPayloadAsync(int integrationId, int? connectionId, string filePath, CancellationToken cancellationToken)
         {
             Calls++;

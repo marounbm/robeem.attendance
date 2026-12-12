@@ -1,3 +1,4 @@
+using robeem.Contracts.Attendance.Agent;
 using robeem.DataModel;
 
 namespace robeem.Application.Attendance.Seeding;
@@ -46,6 +47,11 @@ internal static class AttendanceSeedData
     public static readonly SeedConnector[] ExtraConnectors =
     [
         new(AgentConnectors.KeyOf("zkteco"), "zkteco", "ZKTeco machine (office agent)", [AttendanceTransport.DeviceSdk], AdapterKey: "generic-webhook"),
+
+        // A folder on the agent's computer that exported files are dropped in: the agent sends each file whole, and the connector's payload
+        // format reads it. A software whose export looks different gets a connector of its own (folder-{software}-agent) with its own format.
+        new(AgentConnectors.KeyOf(AgentProtocol.FolderDriver), "generic-csv", "Folder of exported files (office agent)", [AttendanceTransport.DeviceSdk], DefaultFormat: GenericCsvFormatName),
+        new(AgentConnectors.KeyOf(AgentProtocol.FolderDriver + "-zkteco"), "zkteco", "Folder of ZKTeco exports (office agent)", [AttendanceTransport.DeviceSdk], DefaultFormat: ZktecoFormatName),
     ];
 
     /// <summary>

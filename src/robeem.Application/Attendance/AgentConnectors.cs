@@ -1,3 +1,5 @@
+using robeem.Contracts.Attendance.Agent;
+
 namespace robeem.Application.Attendance;
 
 /// <summary>
@@ -10,9 +12,21 @@ public static class AgentConnectors
 
     public static string KeyOf(string driverKey) => driverKey + KeySuffix;
 
-    /// <summary>The agent's driver for a connector key, or null when the connector is not read through an agent.</summary>
-    public static string? DriverOf(string connectorKey) =>
-        connectorKey.Length > KeySuffix.Length && connectorKey.EndsWith(KeySuffix, StringComparison.Ordinal)
-            ? connectorKey[..^KeySuffix.Length]
-            : null;
+    /// <summary>
+    /// The agent's driver for a connector key, or null when the connector is not read through an agent. A connector of exported files the
+    /// agent finds in a folder is named <c>folder-agent</c> or <c>folder-{software}-agent</c>: the software says which payload format reads
+    /// its files, the driver is always <see cref="AgentProtocol.FolderDriver"/>.
+    /// </summary>
+    public static string? DriverOf(string connectorKey)
+    {
+        if (connectorKey.Length <= KeySuffix.Length || !connectorKey.EndsWith(KeySuffix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var driver = connectorKey[..^KeySuffix.Length];
+        return driver == AgentProtocol.FolderDriver || driver.StartsWith(AgentProtocol.FolderDriver + "-", StringComparison.Ordinal)
+            ? AgentProtocol.FolderDriver
+            : driver;
+    }
 }

@@ -9,7 +9,7 @@
     The punch machines are in your office and robeem is online, so an <b>agent</b> bridges them: a small program installed on a computer
     in the office. It reads the machines on the office network and sends their punches to robeem over an outbound, encrypted connection;
     if the internet is down, it keeps the punches and sends them when it is back. Make an agent here, download its package (already
-    configured for this tenant), run <code>install.ps1</code> on the office computer, then add the machines on the
+    configured for this tenant), unzip it and run its installer (<code>robeem-agent-win-x64.msi</code>) on the office computer, then add the machines on the
     <a asp-controller="Devices" asp-action="Setup">Devices</a> screen and choose this agent for them.
 </p>
 

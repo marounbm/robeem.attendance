@@ -29,6 +29,54 @@ public sealed class Outbox
     public int PunchesWaiting(int deviceId) =>
         Directory.EnumerateFiles(_folder, "*.json").Sum(file => Read(file) is { } batch && batch.DeviceId == deviceId ? batch.Punches.Count : 0);
 
+    /// <summary>
+    /// One page of the punches waiting to be sent, in the order they will go (oldest batch first), for one device or all. The queue is only
+    /// read: nothing is sent, moved or deleted. A page past the end answers the last page.
+    /// </summary>
+    public WaitingPage Waiting(int? deviceId, int page, int pageSize)
+    {
+        pageSize = Math.Clamp(pageSize, 1, WaitingPage.MaxPageSize);
+
+        // First the size of each batch, then only the files the page lies in: a long outage can leave many batches.
+        var batches = new List<(string File, int Count)>();
+        foreach (var file in Directory.EnumerateFiles(_folder, "*.json").Order(StringComparer.Ordinal))
+        {
+            if (Read(file) is { } batch && (deviceId is null || batch.DeviceId == deviceId))
+            {
+                batches.Add((file, batch.Punches.Count));
+            }
+        }
+
+        var total = batches.Sum(b => b.Count);
+        page = Math.Clamp(page, 1, Math.Max(1, (total + pageSize - 1) / pageSize));
+
+        var items = new List<WaitingPunch>();
+        var skip = (page - 1) * pageSize;
+        foreach (var (file, count) in batches)
+        {
+            if (items.Count >= pageSize)
+            {
+                break;
+            }
+
+            if (skip >= count)
+            {
+                skip -= count;
+                continue;
+            }
+
+            // A batch the sender has confirmed since the first look is gone: the page just has fewer rows.
+            if (Read(file) is { } batch)
+            {
+                items.AddRange(batch.Punches.Skip(skip).Take(pageSize - items.Count).Select(p => new WaitingPunch(batch.DeviceId, batch.ExtractedAt, p)));
+            }
+
+            skip = 0;
+        }
+
+        return new WaitingPage(items, total, page, pageSize);
+    }
+
     public void Enqueue(AgentPunchBatch batch)
     {
         var name = $"{DateTime.UtcNow.Ticks:D19}-{Interlocked.Increment(ref _counter):D6}.json";
@@ -75,4 +123,15 @@ public sealed class Outbox
 
     /// <summary>One queued batch: where it is kept, and what it holds.</summary>
     public sealed record Entry(string Path, AgentPunchBatch Batch);
+
+    /// <summary>A punch that has been read from a machine and is waiting to go to the server.</summary>
+    public sealed record WaitingPunch(int DeviceId, DateTimeOffset ExtractedAt, AgentPunch Punch);
+
+    /// <summary>One page of the waiting punches, with how many there are in all.</summary>
+    public sealed record WaitingPage(IReadOnlyList<WaitingPunch> Items, int Total, int Page, int PageSize)
+    {
+        public const int MaxPageSize = 200;
+
+        public int PageCount => Math.Max(1, (Total + PageSize - 1) / PageSize);
+    }
 }

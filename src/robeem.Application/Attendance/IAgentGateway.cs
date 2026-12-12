@@ -16,4 +16,10 @@ public interface IAgentGateway
     Task RecordHeartbeatAsync(AgentIdentity agent, AgentHeartbeatRequest request, string? remoteAddress, CancellationToken cancellationToken);
 
     Task<AgentPunchReceipt> ReceivePunchesAsync(AgentIdentity agent, AgentPunchBatch batch, string? remoteAddress, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// An exported file the agent found in the folder of one of its folder devices, read from <paramref name="filePath"/>. It is stored whole
+    /// like an uploaded file and read by the connector's payload format; the agent keeps its copy until this answers.
+    /// </summary>
+    Task<AgentFileReceipt> ReceiveFileAsync(AgentIdentity agent, int deviceId, string fileName, string filePath, string? remoteAddress, CancellationToken cancellationToken);
 }

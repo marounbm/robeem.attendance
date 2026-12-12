@@ -31,7 +31,8 @@ internal sealed class RawBatchWriter
         AttendanceProcessingBatch batch,
         string vendorKey,
         IReadOnlyList<ExternalAttendanceTransaction> transactions,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? attributeToDeviceId = null)
     {
         var timeZones = await LoadDeviceTimeZonesAsync(integration.Id, cancellationToken);
 
@@ -44,6 +45,12 @@ internal sealed class RawBatchWriter
             && timeZones.Values.FirstOrDefault(d => d.Id == defaultDeviceId) is { Id: > 0 } found
                 ? found
                 : null;
+
+        // A file an office agent found in a folder belongs to that folder's device, whatever transport the integration's connection has.
+        if (attributeToDeviceId is { } folderDeviceId && timeZones.Values.FirstOrDefault(d => d.Id == folderDeviceId) is { Id: > 0 } folderDevice)
+        {
+            defaultDevice = folderDevice;
+        }
 
         string? firstError = null;
         foreach (var transaction in transactions)

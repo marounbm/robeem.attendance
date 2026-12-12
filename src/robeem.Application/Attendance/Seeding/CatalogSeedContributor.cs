@@ -166,6 +166,14 @@ public sealed class CatalogSeedContributor : ICatalogSeedContributor
                 SupportsIncrementalSync = false,
                 IsActive = vendor.IsActive,
             };
+
+            // The format an exported-files connector is read by: one made by this run, else the latest version already in the catalog.
+            if (seed.DefaultFormat is { } formatName)
+            {
+                connector.DefaultPayloadFormat = createdFormats.GetValueOrDefault(formatName)
+                    ?? await db.AttendancePayloadFormats.Where(f => f.Name == formatName).OrderByDescending(f => f.Version).FirstOrDefaultAsync(cancellationToken);
+            }
+
             foreach (var transport in seed.Transports)
             {
                 connector.Transports.Add(new AttendanceConnectorTransport { Transport = transports[transport.ToString()] });

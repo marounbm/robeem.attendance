@@ -65,9 +65,9 @@ public sealed class AttendanceAgentsController : ControllerBase
         }
 
         // Everything that can be wrong is checked before the token is replaced, so a refused package costs the agent nothing.
-        if (_packages.FindArchive() is not { } archive)
+        if (_packages.FindInstaller() is not { } installer)
         {
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This server has no published agent.", detail: "Run scripts/publish-agent.ps1 and set Agent:PackagesFolder, then try again.");
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "This server has no published agent installer.", detail: "Run scripts/publish-agent.ps1 and set Agent:PackagesFolder, then try again.");
         }
 
         if (_packages.ApiBaseUrl(Request) is not { } baseUrl)
@@ -81,7 +81,7 @@ public sealed class AttendanceAgentsController : ControllerBase
             return NotFound();
         }
 
-        var bytes = _packages.Build(archive, baseUrl, _tenant.TenantId!, credentials);
+        var bytes = _packages.Build(installer, baseUrl, _tenant.TenantId!, credentials);
         return File(bytes, "application/zip", $"robeem-agent-{_tenant.TenantId}-{credentials.AgentKey}.zip");
     }
 

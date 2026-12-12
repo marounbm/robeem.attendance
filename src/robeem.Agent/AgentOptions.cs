@@ -31,6 +31,9 @@ public sealed class AgentOptions
     /// <summary>Gets or sets how long to wait for a machine before giving up on it, in seconds.</summary>
     public int DeviceTimeoutSeconds { get; set; } = 15;
 
+    /// <summary>Gets or sets how long a file in a watched folder must have been left alone before it is sent, so that one still being written is not.</summary>
+    public int FolderSettleSeconds { get; set; } = 5;
+
     /// <summary>The problems with the configuration, empty when it can be used.</summary>
     public IReadOnlyList<string> Validate()
     {

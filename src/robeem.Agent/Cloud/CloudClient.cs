@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using robeem.Contracts.Attendance;
 using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Agent.Cloud;
@@ -62,6 +63,55 @@ public sealed class CloudClient
         {
             LastProblem = "The server could not be reached.";
             return PunchDelivery.Retry;
+        }
+    }
+
+    /// <summary>
+    /// Sends an exported file found in a watched folder, whole. The server reads it by its connector's payload format. Only what the server
+    /// confirmed is <see cref="PunchDelivery.Delivered"/>; the file stays where it is until then.
+    /// </summary>
+    public async Task<FileDelivery> SendFileAsync(int deviceId, string fileName, byte[] content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var body = new ByteArrayContent(content);
+            body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            using var response = await _http.PostAsync($"{_prefix}{AgentProtocol.FilesPath}/{deviceId}?name={Uri.EscapeDataString(fileName)}", body, cancellationToken);
+            if (Succeeded(response))
+            {
+                var result = await response.Content.ReadFromJsonAsync<AttendanceIngestionResult>(Json, cancellationToken);
+                return new FileDelivery(PunchDelivery.Delivered, result?.RecordsIngested ?? 0);
+            }
+
+            // The server looked at the file and will not take it as it is: a folder it does not know, or a file it cannot read.
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
+            {
+                return new FileDelivery(PunchDelivery.Refused, Message: await ReasonAsync(response, cancellationToken));
+            }
+
+            return new FileDelivery(PunchDelivery.Retry);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            LastProblem = "The server could not be reached.";
+            return new FileDelivery(PunchDelivery.Retry);
+        }
+    }
+
+    private static async Task<string> ReasonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            var root = document.RootElement;
+            var reason = root.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 } text ? text
+                : root.TryGetProperty("title", out var title) ? title.GetString() ?? string.Empty
+                : string.Empty;
+            return reason.Length <= 300 ? reason : reason[..300];
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return $"The server answered {(int)response.StatusCode}.";
         }
     }
 

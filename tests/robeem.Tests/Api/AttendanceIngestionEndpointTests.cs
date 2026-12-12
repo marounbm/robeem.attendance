@@ -214,6 +214,9 @@ public sealed class AttendanceIngestionEndpointTests : IAsyncDisposable
         public Task<AttendanceIngestionResult?> IngestWebhookPayloadAsync(int integrationId, int? connectionId, string filePath, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<AttendanceIngestionResult?> IngestAgentFileAsync(int integrationId, int? connectionId, int deviceId, string filePath, string fileName, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<AttendanceIngestionResult?> IngestUploadedFileAsync(int integrationId, string filePath, string fileName, int? uploadedById, CancellationToken cancellationToken)
         {
             Uploads.Add((fileName, uploadedById));

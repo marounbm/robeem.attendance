@@ -15,7 +15,16 @@ public static class AgentProtocol
 
     public const string PunchesPath = "punches";
 
-    /// <summary>The largest body the Api accepts from an agent.</summary>
+    /// <summary>The route of an exported file an agent found in a watched folder: <c>files/{deviceId}?name=</c>, the file's bytes as the body.</summary>
+    public const string FilesPath = "files";
+
+    /// <summary>The largest file an agent sends, the same as a person's upload. A larger one is set aside on the agent's computer.</summary>
+    public const int MaxFileBytes = 10 * 1024 * 1024;
+
+    /// <summary>The driver key of a folder an agent watches for exported files: its device's address is the folder's path on the agent's computer.</summary>
+    public const string FolderDriver = "folder";
+
+    /// <summary>The largest body the Api accepts from an agent, apart from a file.</summary>
     public const int MaxBodyBytes = 1024 * 1024;
 
     /// <summary>The most punches an agent puts in one request, so a body stays well inside <see cref="MaxBodyBytes"/>.</summary>
@@ -31,5 +40,5 @@ public static class AgentProtocol
     public const string Unreachable = "Unreachable";
 
     /// <summary>The reasons an agent may give for an unreachable device. Nothing else is stored: the server maps each to its own words.</summary>
-    public static readonly IReadOnlyList<string> ErrorCodes = ["Refused", "Timeout", "Unauthorized", "Protocol", "Other"];
+    public static readonly IReadOnlyList<string> ErrorCodes = ["Refused", "Timeout", "Unauthorized", "Protocol", "FolderNotFound", "Other"];
 }

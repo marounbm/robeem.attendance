@@ -155,8 +155,49 @@ public sealed class AgentGateway : IAgentGateway
         }
     }
 
+    public async Task<AgentFileReceipt> ReceiveFileAsync(AgentIdentity agent, int deviceId, string fileName, string filePath, string? remoteAddress, CancellationToken cancellationToken)
+    {
+        await TouchAsync(agent, remoteAddress, null, null, cancellationToken);
+
+        // Only the folder devices of this agent: a machine, or another agent's folder, is not found.
+        var assignment = (await AgentAssignments.LoadAsync(_db, cancellationToken))
+            .FirstOrDefault(a => a.AgentKey == agent.AgentKey && a.DeviceId == deviceId && AgentConnectors.DriverOf(a.ConnectorKey) == AgentProtocol.FolderDriver);
+        if (assignment is null)
+        {
+            return new AgentFileReceipt(AgentPunchOutcome.UnknownDevice);
+        }
+
+        if (new FileInfo(filePath).Length is 0 or > AgentProtocol.MaxFileBytes)
+        {
+            return new AgentFileReceipt(AgentPunchOutcome.Rejected, Message: $"A file must have content and be at most {AgentProtocol.MaxFileBytes / (1024 * 1024)} MB.");
+        }
+
+        var result = await _ingestion.IngestAgentFileAsync(assignment.IntegrationId, assignment.ConnectionId, assignment.DeviceId, filePath, fileName, cancellationToken);
+        if (result is null || result.Status == nameof(AttendanceBatchStatus.Failed))
+        {
+            return new AgentFileReceipt(AgentPunchOutcome.Rejected, result, result?.ErrorSummary ?? "The file could not be read.");
+        }
+
+        // What was taken from the folder, and when; only after the file is stored. A file the same bytes of which came before is stored again
+        // (raw storage tolerates duplicates) and the normalization leaves the repeated punches out.
+        var now = _clock.GetLocalNow().DateTime;
+        var device = await _db.AttendanceDevices.SingleAsync(d => d.Id == assignment.DeviceId, cancellationToken);
+        device.LastExtractionAt = now;
+        device.LastExtractionCount = result.RecordsIngested;
+        device.TotalExtractedCount += result.RecordsIngested;
+        device.LastSeenAt = now;
+        device.ConnectionState = DeviceConnectionState.Connected;
+        device.LastError = string.Empty;
+        var integration = await _db.AttendanceIntegrations.SingleAsync(i => i.Id == assignment.IntegrationId, cancellationToken);
+        integration.LastSuccessfulSyncAt = now;
+        integration.HealthStatus = AttendanceIntegrationHealth.Healthy;
+        await _db.SaveChangesAsync(cancellationToken);
+        return new AgentFileReceipt(AgentPunchOutcome.Accepted, result);
+    }
+
     private static string ErrorText(string? code) => code switch
     {
+        "FolderNotFound" => "The folder was not found on the agent's computer.",
         "Refused" => "The machine refused the connection.",
         "Timeout" => "The machine did not answer in time.",
         "Unauthorized" => "The machine did not accept the communication key.",

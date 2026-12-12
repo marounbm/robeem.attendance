@@ -7,49 +7,12 @@ using robeem.Application.Attendance;
 namespace robeem.Api.Attendance.Agents;
 
 /// <summary>
-/// Makes the zip an administrator downloads: the published agent, with the one file that makes it this tenant's agent
-/// (<c>agent.json</c>: the address to call, the tenant, the agent's key and its token) and the scripts that install it as a service.
+/// Makes the zip an administrator downloads: the published installer (an MSI that installs the agent as a Windows service), with the one
+/// file that makes it this tenant's agent (<c>agent.json</c>: the address to call, the tenant, the agent's key and its token). The installer
+/// copies that file from beside itself, so the package has to be unzipped before the installer is run.
 /// </summary>
 public sealed class AgentPackageBuilder
 {
-    private const string InstallScript = """
-        #Requires -RunAsAdministrator
-        $ErrorActionPreference = 'Stop'
-        $name = 'RobeemAgent'
-        $dir = Join-Path $env:ProgramFiles 'Robeem Agent'
-
-        if (Get-Service $name -ErrorAction SilentlyContinue) {
-            Stop-Service $name -Force
-            sc.exe delete $name | Out-Null
-            Start-Sleep -Seconds 2
-        }
-
-        New-Item -ItemType Directory -Force $dir | Out-Null
-        Get-ChildItem $PSScriptRoot -Exclude 'install.ps1','uninstall.ps1' | Copy-Item -Destination $dir -Recurse -Force
-
-        # agent.json holds the token: only the system and administrators may read it.
-        icacls (Join-Path $dir 'agent.json') /inheritance:r /grant:r 'SYSTEM:(F)' 'Administrators:(F)' | Out-Null
-
-        New-Service -Name $name -BinaryPathName ('"' + (Join-Path $dir 'robeem.Agent.exe') + '"') `
-            -DisplayName 'Robeem Attendance Agent' -StartupType Automatic `
-            -Description 'Reads attendance machines on this network and sends their punches to robeem.' | Out-Null
-        sc.exe failure $name reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
-        Start-Service $name
-        Write-Host "Installed. Status page: http://127.0.0.1:5199/"
-        """;
-
-    private const string UninstallScript = """
-        #Requires -RunAsAdministrator
-        $ErrorActionPreference = 'Stop'
-        $name = 'RobeemAgent'
-        if (Get-Service $name -ErrorAction SilentlyContinue) {
-            Stop-Service $name -Force
-            sc.exe delete $name | Out-Null
-        }
-        Remove-Item (Join-Path $env:ProgramFiles 'Robeem Agent') -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Host "Removed. The queue in $env:ProgramData\Robeem Agent was kept."
-        """;
-
     private readonly AgentPackageOptions _options;
     private readonly IHostEnvironment _environment;
 
@@ -59,11 +22,11 @@ public sealed class AgentPackageBuilder
         _environment = environment;
     }
 
-    /// <summary>The published agent archive, or null when this server has none.</summary>
-    public string? FindArchive()
+    /// <summary>The published agent installer, or null when this server has none.</summary>
+    public string? FindInstaller()
     {
         var folder = Path.IsPathRooted(_options.PackagesFolder) ? _options.PackagesFolder : Path.Combine(_environment.ContentRootPath, _options.PackagesFolder);
-        var path = Path.Combine(folder, AgentPackageOptions.ArchiveName);
+        var path = Path.Combine(folder, AgentPackageOptions.InstallerName);
         return File.Exists(path) ? path : null;
     }
 
@@ -76,33 +39,27 @@ public sealed class AgentPackageBuilder
         return isHttps || _environment.IsDevelopment() ? baseUrl : null;
     }
 
-    public byte[] Build(string archivePath, string apiBaseUrl, string tenantId, AgentCredentials agent)
+    public byte[] Build(string installerPath, string apiBaseUrl, string tenantId, AgentCredentials agent)
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
-        using (var published = ZipFile.OpenRead(archivePath))
         {
-            foreach (var entry in published.Entries.Where(e => e.Length > 0 && !IsOurs(e.FullName)))
+            // An MSI is compressed already.
+            var installer = zip.CreateEntry(AgentPackageOptions.InstallerName, CompressionLevel.NoCompression);
+            using (var from = File.OpenRead(installerPath))
+            using (var to = installer.Open())
             {
-                var copy = zip.CreateEntry(entry.FullName, CompressionLevel.Optimal);
-                using var from = entry.Open();
-                using var to = copy.Open();
                 from.CopyTo(to);
             }
 
             Add(zip, "agent.json", JsonSerializer.Serialize(
                 new { Agent = new { BaseUrl = apiBaseUrl, TenantId = tenantId, agent.AgentKey, agent.Token, agent.Name } },
                 new JsonSerializerOptions { WriteIndented = true }));
-            Add(zip, "install.ps1", InstallScript);
-            Add(zip, "uninstall.ps1", UninstallScript);
             Add(zip, "README.txt", Readme(agent.Name, apiBaseUrl, tenantId));
         }
 
         return output.ToArray();
     }
-
-    // The package carries its own configuration and scripts; whatever the published archive has under these names is not used.
-    private static bool IsOurs(string name) => name is "agent.json" or "install.ps1" or "uninstall.ps1" or "README.txt";
 
     private static void Add(ZipArchive zip, string name, string text)
     {
@@ -120,12 +77,15 @@ public sealed class AgentPackageBuilder
         replaces its token, and the old one stops working.
 
         Install (Windows, on a computer that can reach the punch machines):
-          1. Unzip this package.
-          2. Open PowerShell as Administrator in the folder and run:  .\install.ps1
+          1. Unzip this package (all of it: the installer reads agent.json from beside itself).
+          2. Double-click {AgentPackageOptions.InstallerName} and accept the administrator prompt.
+             Silent, from an administrator prompt in the folder:  msiexec /i {AgentPackageOptions.InstallerName} /qn
           3. Open http://127.0.0.1:5199/ on that computer to see the machines, their last extraction
              and how many punches were taken.
 
         The machines are added and changed on the Devices screen of robeem, not here.
-        Uninstall:  .\uninstall.ps1   (the agent's queue in %ProgramData%\Robeem Agent is kept.)
+        Update: run the newer installer with a package's agent.json beside it; it replaces the old version.
+        Uninstall: Settings > Apps > Robeem Attendance Agent > Uninstall (the agent's queue in
+        %ProgramData%\Robeem Agent is kept).
         """;
 }

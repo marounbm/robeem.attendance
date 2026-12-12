@@ -28,6 +28,13 @@ public interface IIngestionService
     Task<AttendanceIngestionResult?> IngestUploadedFileAsync(int integrationId, string filePath, string fileName, int? uploadedById, CancellationToken cancellationToken);
 
     /// <summary>
+    /// A file an office agent found in a watched folder: stored like an uploaded one (read by the connector's payload format, recorded as an
+    /// <c>AttendanceUploadedFile</c> with no uploader), through <paramref name="connectionId"/>, and every punch of it attributed to
+    /// <paramref name="deviceId"/> (the folder's own device, whose time zone and employee-id mappings apply). Null when the integration does not exist.
+    /// </summary>
+    Task<AttendanceIngestionResult?> IngestAgentFileAsync(int integrationId, int? connectionId, int deviceId, string filePath, string fileName, CancellationToken cancellationToken);
+
+    /// <summary>
     /// One page of the upload history, newest first, with the number of uploads on every page together; only the integration's when
     /// <paramref name="integrationId"/> is given. The page size is 1 to 200 (default 20); a page past the end answers the last page.
     /// </summary>

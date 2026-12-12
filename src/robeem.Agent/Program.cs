@@ -8,6 +8,12 @@ using robeem.Agent.Status;
 using robeem.Agent.Storage;
 using robeem.Agent.Sync;
 
+// Run by the MSI while it installs: puts the package's agent.json where the service reads it, then exits.
+if (args is [ConfigImport.Verb, var installerPath])
+{
+    return ConfigImport.Run(installerPath, AppContext.BaseDirectory, Console.Error);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService(options => options.ServiceName = "RobeemAgent");
 
@@ -43,10 +49,11 @@ builder.Services.AddHttpClient<CloudClient>((services, http) =>
 {
     var agent = services.GetRequiredService<IOptions<AgentOptions>>().Value;
     http.BaseAddress = new Uri(agent.BaseUrl.TrimEnd('/') + "/");
-    http.Timeout = TimeSpan.FromSeconds(30);
+    http.Timeout = TimeSpan.FromMinutes(2); // a 10 MB export over a slow line
 });
 builder.Services.AddHostedService<HeartbeatWorker>();
 builder.Services.AddHostedService<DevicePoller>();
+builder.Services.AddHostedService<FolderPoller>();
 builder.Services.AddHostedService<OutboxSender>();
 
 var app = builder.Build();

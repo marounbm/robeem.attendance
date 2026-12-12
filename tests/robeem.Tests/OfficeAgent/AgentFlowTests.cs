@@ -246,6 +246,18 @@ public sealed class AgentFlowTests : IDisposable
         Assert.DoesNotContain("<door>", html, StringComparison.Ordinal);
         Assert.Matches(@"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", html);
         Assert.DoesNotContain(_options.Token, html, StringComparison.Ordinal);
+
+        // The waiting count leads to the punches themselves, a page at a time, and the page shows none of what is secret.
+        Assert.Contains("href=\"/waiting\"", html, StringComparison.Ordinal);
+        Assert.Contains("href=\"/waiting?device=1\"", html, StringComparison.Ordinal);
+        var waiting = WaitingEndpoints.Render(_outbox.Waiting(null, 1, 1), null, new Dictionary<int, string> { [1] = "Front <door>" });
+        Assert.Contains("Page 1 of 2", waiting, StringComparison.Ordinal);
+        Assert.Contains("1001", waiting, StringComparison.Ordinal);
+        Assert.DoesNotContain("1002", waiting, StringComparison.Ordinal);
+        Assert.Contains("2026-12-07 08:01:00", waiting, StringComparison.Ordinal);
+        Assert.Contains("Front &lt;door&gt;", waiting, StringComparison.Ordinal);
+        Assert.Contains("page=2&amp;pageSize=1", waiting, StringComparison.Ordinal);
+        Assert.DoesNotContain(_options.Token, waiting, StringComparison.Ordinal);
     }
 
     [Fact]

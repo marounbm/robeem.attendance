@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using robeem.Agent.Storage;
 using robeem.Agent.Sync;
+using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Agent.Status;
 
@@ -19,6 +20,8 @@ public static class StatusEndpoints
 
         app.MapGet("/", (AgentRuntime runtime, AgentStateStore state, Outbox outbox, Microsoft.Extensions.Options.IOptions<AgentOptions> options) =>
             Results.Content(Render(Build(runtime, state, outbox, options.Value)), "text/html; charset=utf-8"));
+
+        app.MapWaiting();
     }
 
     public static AgentStatus Build(AgentRuntime runtime, AgentStateStore state, Outbox outbox, AgentOptions options) => new()
@@ -36,6 +39,7 @@ public static class StatusEndpoints
             .Select(a => (Assignment: a, State: state.Get(a.DeviceId)))
             .Select(x => new DeviceStatusRow
             {
+                DeviceId = x.Assignment.DeviceId,
                 Name = x.Assignment.Name,
                 Address = x.Assignment.Port is { } port ? $"{x.Assignment.Host}:{port}" : x.Assignment.Host,
                 Connection = x.State.ConnectionState,
@@ -47,6 +51,8 @@ public static class StatusEndpoints
                 TotalExtracted = x.State.TotalExtracted,
                 TotalDelivered = x.State.TotalDelivered,
                 Waiting = outbox.PunchesWaiting(x.Assignment.DeviceId),
+                IsFolder = x.Assignment.DriverKey == AgentProtocol.FolderDriver,
+                WaitingFiles = x.Assignment.DriverKey == AgentProtocol.FolderDriver ? FolderFiles.CountWaiting(x.Assignment.Host) : 0,
             })
             .ToList(),
     };
@@ -56,11 +62,7 @@ public static class StatusEndpoints
         static string E(string? text) => WebUtility.HtmlEncode(text ?? string.Empty);
         static string At(DateTimeOffset? at) => at is { } value ? value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "never";
 
-        var page = new StringBuilder();
-        page.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"10\">")
-            .Append("<title>Robeem agent</title><style>body{font-family:Segoe UI,sans-serif;margin:2rem;color:#222}")
-            .Append("table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:.45rem .6rem;text-align:left}")
-            .Append(".ok{color:#0a7d33;font-weight:600}.bad{color:#b3261e;font-weight:600}.muted{color:#666}</style></head><body>");
+        var page = StartPage("Robeem agent", refresh: true);
         page.Append("<h1>Robeem attendance agent</h1><p class=\"muted\">")
             .Append(E(status.Agent)).Append(" &middot; tenant ").Append(E(status.Tenant)).Append(" &middot; version ").Append(E(status.Version))
             .Append(" &middot; started ").Append(At(status.StartedAt)).Append("</p>");
@@ -72,13 +74,19 @@ public static class StatusEndpoints
             page.Append(" <span class=\"bad\">").Append(E(status.Problem)).Append("</span>");
         }
 
-        page.Append(" Punches waiting to be sent: <b>").Append(status.PunchesWaiting.ToString(CultureInfo.InvariantCulture)).Append("</b>.</p>");
+        page.Append(" Punches waiting to be sent: <b>").Append(status.PunchesWaiting.ToString(CultureInfo.InvariantCulture)).Append("</b>");
+        if (status.PunchesWaiting > 0)
+        {
+            page.Append(" (<a href=\"/waiting\">show them</a>)");
+        }
+
+        page.Append(".</p>");
 
         page.Append("<table><thead><tr><th>Machine</th><th>Address</th><th>Connection</th><th>Last extraction</th><th>Taken (last / total)</th><th>Delivered</th><th>Waiting</th><th>Firmware</th></tr></thead><tbody>");
         foreach (var d in status.Devices)
         {
             var good = d.Connection == "Connected";
-            page.Append("<tr><td>").Append(E(d.Name)).Append("</td><td>").Append(E(d.Address)).Append("</td><td>")
+            page.Append("<tr><td>").Append(E(d.Name)).Append(d.IsFolder ? " <span class=\"muted\">(folder)</span>" : string.Empty).Append("</td><td>").Append(E(d.Address)).Append("</td><td>")
                 .Append(good ? "<span class=\"ok\">Connected</span>" : $"<span class=\"{(d.Connection == "Unreachable" ? "bad" : "muted")}\">{E(d.Connection)}</span>");
             if (d.Problem.Length > 0)
             {
@@ -88,8 +96,22 @@ public static class StatusEndpoints
             page.Append("</td><td>").Append(At(d.LastExtractionAt)).Append("</td><td>")
                 .Append(d.LastExtractionCount.ToString(CultureInfo.InvariantCulture)).Append(" / ").Append(d.TotalExtracted.ToString(CultureInfo.InvariantCulture))
                 .Append("</td><td>").Append(d.TotalDelivered.ToString(CultureInfo.InvariantCulture))
-                .Append("</td><td>").Append(d.Waiting.ToString(CultureInfo.InvariantCulture))
-                .Append("</td><td>").Append(E(d.Firmware)).Append("</td></tr>");
+                .Append("</td><td>");
+            if (d.IsFolder)
+            {
+                page.Append(d.WaitingFiles.ToString(CultureInfo.InvariantCulture)).Append(d.WaitingFiles == 1 ? " file" : " files");
+            }
+            else if (d.Waiting > 0)
+            {
+                page.Append("<a href=\"/waiting?device=").Append(d.DeviceId.ToString(CultureInfo.InvariantCulture)).Append("\">")
+                    .Append(d.Waiting.ToString(CultureInfo.InvariantCulture)).Append("</a>");
+            }
+            else
+            {
+                page.Append('0');
+            }
+
+            page.Append("</td><td>").Append(E(d.Firmware)).Append("</td></tr>");
         }
 
         if (status.Devices.Count == 0)
@@ -98,5 +120,19 @@ public static class StatusEndpoints
         }
 
         return page.Append("</tbody></table></body></html>").ToString();
+    }
+
+    /// <summary>The start of every page of the agent: the document head with its one style sheet, and the opening of the body.</summary>
+    internal static StringBuilder StartPage(string title, bool refresh)
+    {
+        var page = new StringBuilder("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
+        if (refresh)
+        {
+            page.Append("<meta http-equiv=\"refresh\" content=\"10\">");
+        }
+
+        return page.Append("<title>").Append(WebUtility.HtmlEncode(title)).Append("</title><style>body{font-family:Segoe UI,sans-serif;margin:2rem;color:#222}")
+            .Append("table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:.45rem .6rem;text-align:left}")
+            .Append(".ok{color:#0a7d33;font-weight:600}.bad{color:#b3261e;font-weight:600}.muted{color:#666}.pager{margin:1rem 0}.pager *{margin-right:.6rem}</style></head><body>");
     }
 }

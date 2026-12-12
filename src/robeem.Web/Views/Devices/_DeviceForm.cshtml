@@ -100,8 +100,12 @@
         </div>
         <div class="col-md-6">
             <label asp-for="Input.Host" class="form-label"></label>
-            <input asp-for="Input.Host" class="form-control" autocomplete="off" maxlength="255" placeholder="e.g. 192.168.1.201" />
-            <div class="form-text">Only for a machine an <a asp-controller="Agents" asp-action="Index">agent</a> reads: its address on the office network, as the agent's computer sees it.</div>
+            <input asp-for="Input.Host" class="form-control" autocomplete="off" maxlength="255" placeholder="e.g. 192.168.1.201, or C:\Exports\Attendance" />
+            <div class="form-text">
+                Only for a source an <a asp-controller="Agents" asp-action="Index">agent</a> reads: a machine's address on the office network, as the agent's computer sees it,
+                or, for a <i>folder of exported files</i> connector, the folder's full path on the agent's computer. The agent sends each file in it and then zips it into a
+                <code>processed</code> subfolder.
+            </div>
             <span asp-validation-for="Input.Host" class="text-danger small"></span>
         </div>
         <div class="col-md-3">

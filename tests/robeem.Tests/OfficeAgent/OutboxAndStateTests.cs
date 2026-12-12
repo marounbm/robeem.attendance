@@ -35,6 +35,45 @@ public sealed class OutboxAndStateTests : IDisposable
     }
 
     [Fact]
+    public void TheWaitingPunches_ArePagedInTheOrderTheyWillBeSent_AcrossBatches_AndFilterByMachine()
+    {
+        var outbox = new Outbox(_folder);
+        outbox.Enqueue(Batch(1, "a1", "a2", "a3"));
+        outbox.Enqueue(Batch(2, "b1", "b2"));
+        outbox.Enqueue(Batch(1, "a4", "a5"));
+
+        var pages = new[] { 1, 2, 3 }.Select(page => outbox.Waiting(null, page, 3)).ToList();
+
+        Assert.Equal(["a1", "a2", "a3"], pages[0].Items.Select(i => i.Punch.TransactionId));
+        Assert.Equal(["b1", "b2", "a4"], pages[1].Items.Select(i => i.Punch.TransactionId));
+        Assert.Equal(["a5"], pages[2].Items.Select(i => i.Punch.TransactionId));
+        Assert.All(pages, p => Assert.Equal((7, 3), (p.Total, p.PageCount)));
+
+        var first = outbox.Waiting(1, 1, 4);
+        var second = outbox.Waiting(1, 2, 4);
+        Assert.Equal(["a1", "a2", "a3", "a4"], first.Items.Select(i => i.Punch.TransactionId));
+        Assert.Equal(["a5"], second.Items.Select(i => i.Punch.TransactionId));
+        Assert.Equal(5, second.Total);
+        Assert.Equal(0, outbox.Waiting(3, 1, 20).Total);
+    }
+
+    [Fact]
+    public void AWaitingPagePastTheEnd_IsTheLast_ThePageSizeIsClamped_AndNothingIsChanged()
+    {
+        var outbox = new Outbox(_folder);
+        outbox.Enqueue(Batch(1, "a", "b", "c"));
+
+        var past = outbox.Waiting(null, 99, 2);
+        var huge = outbox.Waiting(null, 1, 10_000);
+
+        Assert.Equal(2, past.Page);
+        Assert.Equal(["c"], past.Items.Select(i => i.Punch.TransactionId));
+        Assert.Equal(Outbox.WaitingPage.MaxPageSize, huge.PageSize);
+        Assert.Equal(1, outbox.Count);
+        Assert.Equal(3, outbox.PunchesWaiting(1));
+    }
+
+    [Fact]
     public void ABatchTheServerWillNotTake_IsSetAsideAndDoesNotBlockTheNext()
     {
         var outbox = new Outbox(_folder);
