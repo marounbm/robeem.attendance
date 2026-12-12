@@ -105,6 +105,18 @@ changes neither; the heartbeat (every 30 seconds) says the agent and the machine
 - Data folder: `%ProgramData%\Robeem Agent` (`state.json`, `outbox\`, `rejected\`, `config-cache.json`). The configuration the server
   sent is cached there, so the agent keeps reading its machines while the server is out of reach.
 
+## The agent's log
+
+The service writes a log file, **one file a day**, to `%ProgramData%\Robeem Agent\logs\agent-yyyyMMdd.log` (for example
+`C:\ProgramData\Robeem Agent\logs\agent-20261212.log`), beside the queue. Only the **last ten days are kept**: older files are deleted when
+the service starts and every six hours after, by the date in the file name. A line reads
+`2026-12-12 09:30:00.123 +02:00 [WRN] robeem.Agent.Sync.FolderPoller: ...`.
+
+It holds what the agent did and what went wrong: punches taken from a machine, files sent, a machine or folder that could not be read, a
+server that did not answer or did not accept the token, a file or batch that was refused, and the reason an agent **did not start** (for
+example an `agent.json` that is missing or unusable). It never holds the agent's token. The framework's own messages (every HTTP request,
+the listening address) are left out. If the status page at `http://127.0.0.1:5199/` does not open, this file says why.
+
 ## A machine's communication key
 
 A machine with a communication key (a password) needs it on the agent. The key is never kept in robeem. In the folder the agent is

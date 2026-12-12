@@ -27,6 +27,7 @@
                 <thead class="table-light">
                     <tr>
                         <th scope="col">Name</th>
+                        <th scope="col">Key</th>
                         <th scope="col">Status</th>
                         <th scope="col">Last seen</th>
                         <th scope="col">Computer</th>
@@ -48,6 +49,7 @@
                                     <button type="submit" class="btn btn-sm btn-outline-secondary">Rename</button>
                                 </form>
                             </td>
+                            <td><code title="The agent's public id. Its token, in the installed agent.json, reads rbm_{key}_{secret}: the key in it must be this one.">@agent.AgentKey</code></td>
                             <td>
                                 @if (!agent.IsActive)
                                 {
