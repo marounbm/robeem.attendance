@@ -191,6 +191,85 @@ public sealed class DeviceSetupTests : IDisposable
         Assert.Contains(nameof(AttendanceDevice), entries);
     }
 
+    [Theory]
+    [InlineData(@"D:\Workplace\robeem\robeem.attendance.folder")]
+    [InlineData(@"C:\Exports\Attendance")]
+    [InlineData("C:/Exports/Attendance")]
+    [InlineData(@"\\fileserver\hr share\Exports")]
+    [InlineData("/srv/exports/attendance")]
+    public async Task AFolderConnectorsAddress_IsTheFoldersFullPath_OnADriveAShareOrAUnixRoot(string path)
+    {
+        using var db = _database.CreateContext(TestDatabase.TenantA);
+
+        var setup = await Service(db).SetUpDeviceAsync(Folder(path), CancellationToken.None);
+
+        Assert.True(setup.Result.Succeeded, string.Join(" ", setup.Result.Errors.Values));
+        Assert.Equal(path, db.AttendanceDevices.Single().Host);
+    }
+
+    [Theory]
+    [InlineData("", "required")]
+    [InlineData(@"Exports\Attendance", "full path")]
+    [InlineData(@".\Exports", "full path")]
+    [InlineData("Z", "full path")]
+    [InlineData(@"C:\Exports\*.csv", "character")]
+    [InlineData(@"C:\Exp|orts", "character")]
+    [InlineData(@"C:\Exports:stream", "character")]
+    public async Task AFolderThatIsNotAFullPath_IsRefusedWithAReason_AndNothingIsLeftBehind(string path, string reason)
+    {
+        using var db = _database.CreateContext(TestDatabase.TenantA);
+
+        var setup = await Service(db).SetUpDeviceAsync(Folder(path), CancellationToken.None);
+
+        Assert.False(setup.Result.Succeeded);
+        Assert.Contains(reason, setup.Result.Errors["Device.Host"], StringComparison.Ordinal);
+        Assert.Empty(db.AttendanceDevices);
+        Assert.Empty(db.AttendanceIntegrations);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Exports")]
+    [InlineData("https://machine/path")]
+    public async Task AMachinesAddress_IsStillAHostNameOrAnAddress_NeverAPath(string host)
+    {
+        using var db = _database.CreateContext(TestDatabase.TenantA);
+        var input = Folder("ignored");
+        input.ConnectorKey = "zkteco-agent";
+        input.Device.Host = host;
+
+        var setup = await Service(db).SetUpDeviceAsync(input, CancellationToken.None);
+
+        Assert.False(setup.Result.Succeeded);
+        Assert.Contains("no scheme, port or path", setup.Result.Errors["Device.Host"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFolderDevice_AddedLaterToAnExistingFolderIntegration_IsHeldToTheSameRule()
+    {
+        using var db = _database.CreateContext(TestDatabase.TenantA);
+        var service = Service(db);
+        var first = await service.SetUpDeviceAsync(Folder(@"C:\Exports\Attendance"), CancellationToken.None);
+        Assert.True(first.Result.Succeeded, string.Join(" ", first.Result.Errors.Values));
+
+        var path = new DeviceInput { ExternalDeviceId = "EXPORTS-2", Name = "Second folder", DeviceTypeName = "Biometric", TimeZoneId = "Asia/Beirut", Host = @"D:\Drop" };
+        var added = await service.AddDeviceAsync(first.IntegrationId, path, CancellationToken.None);
+        path.Host = "relative\\folder";
+        path.ExternalDeviceId = "EXPORTS-3";
+        var refused = await service.AddDeviceAsync(first.IntegrationId, path, CancellationToken.None);
+
+        Assert.True(added.Succeeded, string.Join(" ", added.Errors.Values));
+        Assert.Contains(nameof(DeviceInput.Host), refused.Errors.Keys);
+    }
+
+    private static DeviceSetupInput Folder(string path) => new()
+    {
+        ConnectorKey = "folder-zkteco-agent",
+        Transport = "DeviceSdk",
+        AuthMethod = "AgentToken",
+        Settings = new Dictionary<string, string> { ["agentId"] = "key1" },
+        Device = new DeviceInput { ExternalDeviceId = "EXPORTS-1", Name = "Exports folder", DeviceTypeName = "Biometric", TimeZoneId = "Asia/Beirut", Host = path },
+    };
+
     private static DeviceSetupInput FileUpload(string connectorKey, string deviceId, string name) => new()
     {
         ConnectorKey = connectorKey,

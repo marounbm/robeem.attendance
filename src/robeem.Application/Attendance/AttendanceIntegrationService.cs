@@ -5,6 +5,7 @@ using robeem.Application.Attendance.Catalog;
 using robeem.Application.Common;
 using robeem.Application.Persistence;
 using robeem.Contracts.Attendance;
+using robeem.Contracts.Attendance.Agent;
 using robeem.Contracts.Common;
 using robeem.DataModel;
 
@@ -201,7 +202,7 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
             }
         }
 
-        foreach (var (field, message) in await ValidateDeviceAsync(integration?.Id ?? 0, null, null, device, cancellationToken))
+        foreach (var (field, message) in await ValidateDeviceAsync(integration?.Id ?? 0, null, null, device, cancellationToken, connectorKey))
         {
             errors[$"{nameof(DeviceSetupInput.Device)}.{field}"] = message;
         }
@@ -894,6 +895,41 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
     /// rejected at ingestion (an unparseable timestamp, a payload the sanitizer refused) would fail again. Status and error are the only
     /// columns of a raw row that may change (invariant 2); the normalization job picks the rows up.
     /// </summary>
+    /// <summary>
+    /// What is wrong with the path of a watched folder, or null when it can be used. It is a path on the agent's computer, which may not be
+    /// the server's kind of computer, so only its shape is checked: a drive (<c>C:\Exports</c>), a network share (<c>\\server\share\Exports</c>)
+    /// or a rooted Unix path (<c>/srv/exports</c>), without the characters no file system allows.
+    /// </summary>
+    private static string? FolderPathProblem(string path)
+    {
+        if (path.Length == 0)
+        {
+            return @"The folder's full path on the agent's computer is required, such as C:\Exports\Attendance or \\server\share\Exports.";
+        }
+
+        if (path.Length > 255)
+        {
+            return "The folder's path can be at most 255 characters.";
+        }
+
+        var drive = path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/';
+        var share = path.Length > 2 && path.StartsWith(@"\\", StringComparison.Ordinal);
+        var unix = path.StartsWith('/');
+        if (!drive && !share && !unix)
+        {
+            return @"Give the folder's full path on the agent's computer, starting with a drive (C:\Exports\Attendance), a network share (\\server\share\Exports) or a /: not a relative path and not a mapped drive's name.";
+        }
+
+        // The colon after a drive letter is the only one a Windows path has.
+        var rest = drive ? path[2..] : path;
+        if (rest.Any(c => char.IsControl(c) || c is '<' or '>' or '"' or '|' or '?' or '*') || (!unix && rest.Contains(':', StringComparison.Ordinal)))
+        {
+            return "The folder's path has a character that no folder name can have (< > \" | ? * or :).";
+        }
+
+        return null;
+    }
+
     private async Task<int> QueueTimeZoneFailuresAsync(int integrationId, string because, CancellationToken cancellationToken, bool auditWhenNone = false)
     {
         var failed = await _db.RawAttendanceTransactions
@@ -1045,7 +1081,7 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
         }
     }
 
-    private async Task<Dictionary<string, string>> ValidateDeviceAsync(int integrationId, int? existingId, string? currentTypeName, DeviceInput input, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, string>> ValidateDeviceAsync(int integrationId, int? existingId, string? currentTypeName, DeviceInput input, CancellationToken cancellationToken, string? connectorKey = null)
     {
         var errors = new Dictionary<string, string>();
 
@@ -1112,9 +1148,18 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
             errors[nameof(DeviceInput.TimeZoneId)] = "An IANA time zone is required, such as Asia/Beirut or Europe/London.";
         }
 
-        // Where the agent finds the machine: a host name or an address, never a URL or a path.
+        // Where the agent finds the device. A machine: a host name or an address, never a URL or a path. A folder of exported files: the
+        // folder's full path on the agent's computer, which is the opposite, so the connector decides which of the two is asked for.
         var host = (input.Host ?? string.Empty).Trim();
-        if (host.Length > 255 || host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@' or '?' or '#'))
+        connectorKey ??= await _db.AttendanceIntegrations.AsNoTracking().Where(i => i.Id == integrationId).Select(i => i.ConnectorKey).FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
+        if (AgentConnectors.DriverOf(connectorKey) == AgentProtocol.FolderDriver)
+        {
+            if (FolderPathProblem(host) is { } folderProblem)
+            {
+                errors[nameof(DeviceInput.Host)] = folderProblem;
+            }
+        }
+        else if (host.Length > 255 || host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@' or '?' or '#'))
         {
             errors[nameof(DeviceInput.Host)] = "A host name or an IP address of the machine on the office network, with no scheme, port or path.";
         }
