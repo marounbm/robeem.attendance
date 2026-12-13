@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using robeem.Contracts.Attendance;
 using robeem.Contracts.Common;
 using robeem.Web.ApiClients;
@@ -48,19 +49,20 @@ public sealed class AuditRoutingTests
 
     private static async Task Get(RecordingAudit audit, string url)
     {
-        using var host = new WebHostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddRouting();
-                services.AddControllersWithViews().AddApplicationPart(typeof(AuditController).Assembly);
-                services.AddSingleton<IAuditApiClient>(audit);
-            })
-            .Configure(app =>
-            {
-                app.UseRouting();
-                app.UseEndpoints(endpoints => endpoints.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}"));
-            })
-            .UseTestServer()
+        using var host = new HostBuilder()
+            .ConfigureWebHost(web => web
+                .ConfigureServices(services =>
+                {
+                    services.AddRouting();
+                    services.AddControllersWithViews().AddApplicationPart(typeof(AuditController).Assembly);
+                    services.AddSingleton<IAuditApiClient>(audit);
+                })
+                .Configure(app =>
+                {
+                    app.UseRouting();
+                    app.UseEndpoints(endpoints => endpoints.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}"));
+                })
+                .UseTestServer())
             .Build();
         await host.StartAsync();
 

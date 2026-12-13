@@ -1,7 +1,5 @@
-<Project Sdk="Microsoft.NET.Sdk"><!-- Transport DTOs shared by robeem.Api (server) and robeem.Web (client). No project references. -->
+<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Transport DTOs shared by robeem.Api (server) and robeem.Web (client). No project references. -->
 
-  <ItemGroup>
-    <PackageReference Update="StyleCop.Analyzers" Version="1.3.180" />
-  </ItemGroup>
 </Project>

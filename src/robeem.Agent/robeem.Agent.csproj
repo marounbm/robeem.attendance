@@ -30,8 +30,4 @@
     <ProjectReference Include="..\robeem.Contracts\robeem.Contracts.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Update="StyleCop.Analyzers" Version="1.3.180" />
-  </ItemGroup>
-
 </Project>
