@@ -386,7 +386,7 @@ Full field lists for every entity are in the study, §6.2, §7.3, §9.3, §11.2,
 
 ## 5. Commands
 
-Run from the repository root. Requirements: .NET SDK 10, `dotnet-ef` 10 (`dotnet tool install -g dotnet-ef`), and Docker. Development PostgreSQL runs in a container (`docker compose up -d` from the repository root; `docker-compose.yml`, password in the git-ignored `.env`, copied from `.env.example`). It listens on `localhost:5432`, user `postgres`. Do not run a local PostgreSQL service on that port.
+Run from the repository root. Requirements: .NET SDK 11, `dotnet-ef` 11 (`dotnet tool install -g dotnet-ef`), and Docker. Development PostgreSQL runs in a container (`docker compose up -d` from the repository root; `docker-compose.yml`, password in the git-ignored `.env`, copied from `.env.example`). It listens on `localhost:5432`, user `postgres`. Do not run a local PostgreSQL service on that port.
 
 **Connection strings with passwords are never committed.** The Api's `appsettings.Development.json` lists the tenants with password-less connection strings. The full strings live in the Api project's user-secrets (`UserSecretsId` `robeem-attendance-api`), which override them by array index:
 
@@ -793,7 +793,7 @@ Checklist form of the full prompt series (see `PROMPT_PLAN.md` for the actual pr
 
 ### 7.1 Package reference — centralized
 
-`Directory.Build.props` at the repository root adds `StyleCop.Analyzers` **1.2.0-beta.556** and `stylecop.json` to **every** project automatically. It also sets `net10.0`, nullable and implicit usings. **Do not add StyleCop to individual `.csproj` files**; a new project is analyzed simply by being under the repository root. Upgrading the analyzer is a deliberate, separate decision.
+`Directory.Build.props` at the repository root adds `StyleCop.Analyzers` **1.2.0-beta.556** and `stylecop.json` to **every** project automatically. It also sets `net11.0`, nullable and implicit usings. **Do not add StyleCop to individual `.csproj` files**; a new project is analyzed simply by being under the repository root. Upgrading the analyzer is a deliberate, separate decision.
 
 (The host robeem solution was never available. The sibling AssetManagementSystem has only a bare `StyleCop.Analyzers.Unstable 1.2.0.556` reference, the same analyzer build, so nothing needed reusing. See `DISCOVERY_NOTES.md` Q9.)
 
@@ -876,7 +876,7 @@ Do not suppress a StyleCop finding with `#pragma warning disable`. Fix the code,
 
 ```
 robeem.attendance.slnx
-Directory.Build.props            net10.0, nullable, StyleCop + stylecop.json + brand-name suppressor for every project
+Directory.Build.props            net11.0, nullable, StyleCop + stylecop.json + brand-name suppressor for every project
 .editorconfig / stylecop.json    analyzer configuration (§7)
 src/
   robeem.Analyzers/              BrandNameSuppressor: SA1300 exemption for "robeem" only

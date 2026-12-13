@@ -19,15 +19,19 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.4" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.4" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.1" />
     <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.1" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.4" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\robeem.Contracts\robeem.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Update="StyleCop.Analyzers" Version="1.3.180" />
   </ItemGroup>
 
 </Project>

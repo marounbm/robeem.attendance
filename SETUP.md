@@ -15,8 +15,8 @@ The solution has two processes:
 
 | Requirement | Notes |
 |---|---|
-| .NET SDK 10 | `dotnet --version` should print `10.x`. |
-| `dotnet-ef` 10 | `dotnet tool install -g dotnet-ef`. Needed only to add migrations. |
+| .NET SDK 11 | `dotnet --version` should print `11.x`. |
+| `dotnet-ef` 11 | `dotnet tool install -g dotnet-ef`. Needed only to add migrations. |
 | Docker (Docker Desktop) | Runs the development PostgreSQL (`docker-compose.yml`). Do not also run a local PostgreSQL service on port 5432. |
 | Git | |
 

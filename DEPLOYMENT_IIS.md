@@ -25,7 +25,7 @@ For the architecture see [`README.md`](README.md) and [`CLAUDE.md`](CLAUDE.md); 
 
 ## 1. Prepare the deliverable (build machine)
 
-Requirements: .NET SDK 10.
+Requirements: .NET SDK 11.
 
 ```powershell
 cd D:\Workplace\robeem\robeem.attendance
@@ -45,7 +45,7 @@ dotnet publish src/robeem.Web -c Release -o D:\@Deliveries\robeem.attendance\DAT
 ## 2. Prepare the server
 
 1. Install the **IIS** role with **Management Tools**.
-2. Install the **.NET 10 Hosting Bundle** (it includes the ASP.NET Core Module), then run `iisreset`. The .NET runtime or SDK alone is not enough: only the Hosting Bundle adds the IIS module. Install it after IIS, or run its installer again and choose *Repair*. Check it:
+2. Install the **.NET 11 Hosting Bundle** (it includes the ASP.NET Core Module), then run `iisreset`. The .NET runtime or SDK alone is not enough: only the Hosting Bundle adds the IIS module. Install it after IIS, or run its installer again and choose *Repair*. Check it:
 
    ```powershell
    Import-Module WebAdministration

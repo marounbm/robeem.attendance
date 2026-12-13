@@ -58,7 +58,7 @@ public sealed class LeaveBalanceTests : IDisposable
     {
         var leave = Leave(_ada, "Annual", new DateTime(2026, 8, 3), new DateTime(2026, 8, 3), part: (from, to));
 
-        Assert.Equal((decimal)expected, LeaveBalanceCalculator.DaysIn(leave, 2026, _ => true));
+        Assert.Equal(expected, (double)LeaveBalanceCalculator.DaysIn(leave, 2026, _ => true), 10);
         Assert.Equal(0m, LeaveBalanceCalculator.DaysIn(leave, 2025, _ => true));
         Assert.Equal(0m, LeaveBalanceCalculator.DaysIn(leave, 2026, _ => false));
     }

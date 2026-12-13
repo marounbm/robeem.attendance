@@ -24,7 +24,7 @@ The demo database may be wiped, so there are three ways to treat the data (step 
 
 ## 1. On the build machine: make the release
 
-Requirements: .NET SDK 10, a clean checkout of the commit to deploy.
+Requirements: .NET SDK 11, a clean checkout of the commit to deploy.
 
 ```powershell
 cd D:\Workplace\robeem\robeem.attendance
