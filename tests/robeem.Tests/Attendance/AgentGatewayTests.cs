@@ -101,6 +101,68 @@ public sealed class AgentGatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task AnAgentThatNothingUses_IsDeleted_AndTheAuditLogKeepsThatItWas()
+    {
+        int spare;
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            spare = (await Agents(db).CreateAsync(new AgentInput { Name = "Spare PC" }, CancellationToken.None)).Id!.Value;
+            Assert.Equal(string.Empty, (await Agents(db).GetAsync(spare, CancellationToken.None))!.DeleteBlockedReason);
+        }
+
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal(AgentDeleteOutcome.Deleted, (await Agents(db).DeleteAsync(spare, CancellationToken.None)).Outcome);
+        }
+
+        using var check = _database.CreateContext(TestDatabase.TenantA);
+        Assert.Null(await Agents(check).GetAsync(spare, CancellationToken.None));
+        Assert.Contains(check.AttendanceAuditLogs.Where(a => a.Action == AttendanceAuditActions.AgentChanged).AsEnumerable(), a => a.Details!.Contains("'Spare PC'", StringComparison.Ordinal) && a.Details.Contains("deleted", StringComparison.Ordinal));
+        Assert.Equal(AgentDeleteOutcome.NotFound, (await Agents(check).DeleteAsync(spare, CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task AnAgentAConnectionNames_IsNotDeleted_EvenWhenTheConnectionIsSwitchedOff_AndSaysWhichIntegration()
+    {
+        var warehouse = AgentId("Warehouse PC");
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            var connection = db.AttendanceConnections.Single(c => c.Name == "Warehouse PC");
+            connection.IsActive = false;
+            db.SaveChanges();
+        }
+
+        using var check = _database.CreateContext(TestDatabase.TenantA);
+        var refused = await Agents(check).DeleteAsync(warehouse, CancellationToken.None);
+        var item = (await Agents(check).GetAsync(warehouse, CancellationToken.None))!;
+
+        Assert.Equal(AgentDeleteOutcome.Refused, refused.Outcome);
+        Assert.Contains("'Office machines'", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(refused.Message, item.DeleteBlockedReason);
+        Assert.NotNull(check.AttendanceAgents.SingleOrDefault(a => a.Id == warehouse));
+    }
+
+    [Fact]
+    public async Task AnOnlineAgent_IsNotDeletedUntilItIsSwitchedOff()
+    {
+        int spare;
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            spare = (await Agents(db).CreateAsync(new AgentInput { Name = "Spare PC" }, CancellationToken.None)).Id!.Value;
+            db.AttendanceAgents.Single(a => a.Id == spare).LastSeenAt = DateTime.Now;
+            db.SaveChanges();
+        }
+
+        using var check = _database.CreateContext(TestDatabase.TenantA);
+        var refused = await Agents(check).DeleteAsync(spare, CancellationToken.None);
+        Assert.Equal(AgentDeleteOutcome.Refused, refused.Outcome);
+        Assert.Contains("online", refused.Message, StringComparison.Ordinal);
+
+        await Agents(check).UpdateAsync(spare, new AgentInput { Name = "Spare PC", IsActive = false }, CancellationToken.None);
+        Assert.Equal(AgentDeleteOutcome.Deleted, (await Agents(check).DeleteAsync(spare, CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
     public async Task AWrongTokenAnUnknownAgentAndASwitchedOffAgent_AreAllRefusedTheSameWay()
     {
         Assert.NotNull(await AuthenticateAsync(MainToken));

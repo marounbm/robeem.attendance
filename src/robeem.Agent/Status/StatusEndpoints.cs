@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using robeem.Agent.Logging;
 using robeem.Agent.Storage;
 using robeem.Agent.Sync;
 using robeem.Contracts.Attendance.Agent;
@@ -9,23 +10,74 @@ namespace robeem.Agent.Status;
 
 /// <summary>
 /// The page an administrator opens on the office computer (<c>http://127.0.0.1:5199/</c>): is the server reachable, which machines are
-/// connected, when punches were last taken from each and how many. Read only; served on the loopback address, so only that computer sees it.
+/// connected, when punches were last taken from each and how many. It only shows, with one exception: <i>Sync now</i> reads the machines and
+/// folders at once (it changes nothing on a machine, like every read the agent makes). Served on the loopback address, so only that computer sees it.
 /// </summary>
 public static class StatusEndpoints
 {
+    /// <summary>How long <i>Connect now</i> waits for the server before it says that it did not answer.</summary>
+    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
+
     public static void MapStatus(this WebApplication app)
     {
-        app.MapGet("/status.json", (AgentRuntime runtime, AgentStateStore state, Outbox outbox, Microsoft.Extensions.Options.IOptions<AgentOptions> options) =>
-            Results.Json(Build(runtime, state, outbox, options.Value)));
+        app.MapGet("/status.json", (AgentRuntime runtime, AgentStateStore state, Outbox outbox, SyncNowCoordinator sync, Microsoft.Extensions.Options.IOptions<AgentOptions> options) =>
+            Results.Json(Build(runtime, state, outbox, options.Value, sync)));
 
-        app.MapGet("/", (AgentRuntime runtime, AgentStateStore state, Outbox outbox, Microsoft.Extensions.Options.IOptions<AgentOptions> options) =>
-            Results.Content(Render(Build(runtime, state, outbox, options.Value)), "text/html; charset=utf-8"));
+        app.MapGet("/", (AgentRuntime runtime, AgentStateStore state, Outbox outbox, SyncNowCoordinator sync, Microsoft.Extensions.Options.IOptions<AgentOptions> options) =>
+            Results.Content(Render(Build(runtime, state, outbox, options.Value, sync)), "text/html; charset=utf-8"));
+
+        // Only this page may press it: another web page the person has open must not be able to make the agent read its machines.
+        app.MapPost("/sync-now", (HttpContext context, SyncNowCoordinator sync, IHostApplicationLifetime lifetime) =>
+        {
+            if (!IsFromThisComputersPage(context.Request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            sync.TryStartLocal(lifetime.ApplicationStopping);
+            return Results.Redirect("/");
+        });
+
+        // Makes the very call the heartbeat makes, now, and answers with what it came to: the page shows the result as soon as it is back.
+        app.MapPost("/connect-now", async (HttpContext context, HeartbeatWorker heartbeat, AgentRuntime runtime, IHostApplicationLifetime lifetime) =>
+        {
+            if (!IsFromThisComputersPage(context.Request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            // A server that does not answer must not hold the page for the HTTP client's two minutes.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+            limit.CancelAfter(ConnectTimeout);
+            runtime.ConnectAttempted(await heartbeat.RunOnceAsync(limit.Token));
+            return Results.Redirect("/");
+        });
 
         app.MapWaiting();
+        app.MapLogs();
     }
 
-    public static AgentStatus Build(AgentRuntime runtime, AgentStateStore state, Outbox outbox, AgentOptions options) => new()
+    /// <summary>
+    /// Whether a request is the status page's own: addressed to the loopback name (not a name that a hostile site has pointed at this computer),
+    /// and, when the browser says where it came from, from this very page.
+    /// </summary>
+    public static bool IsFromThisComputersPage(HttpRequest request)
     {
+        if (request.Host.Host is not ("127.0.0.1" or "localhost" or "[::1]"))
+        {
+            return false;
+        }
+
+        return !request.Headers.TryGetValue("Origin", out var origin)
+            || (origin.Count == 1 && string.Equals(origin[0], $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static AgentStatus Build(AgentRuntime runtime, AgentStateStore state, Outbox outbox, AgentOptions options, SyncNowCoordinator? sync = null) => new()
+    {
+        SyncRunning = sync?.IsRunning ?? false,
+        LastLocalSync = sync?.LastLocal,
+        LastConnection = runtime.LastConnectAttempt,
+        LogFolder = LogFiles.Folder(options.ResolveDataFolder()),
         Agent = options.Name.Length > 0 ? options.Name : options.AgentKey,
         Tenant = options.TenantId,
         Server = options.BaseUrl,
@@ -71,6 +123,7 @@ public static class StatusEndpoints
         page.Append("<h1>robeem attendance agent</h1><p class=\"muted\">")
             .Append(E(status.Agent)).Append(" &middot; tenant ").Append(E(status.Tenant)).Append(" &middot; version ").Append(E(status.Version))
             .Append(" &middot; started ").Append(At(status.StartedAt)).Append("</p>");
+        page.Append("<p><a href=\"/logs\">View the log files</a> <span class=\"muted\">(").Append(E(status.LogFolder)).Append(")</span></p>");
         page.Append("<p>Server ").Append(E(status.Server)).Append(": ")
             .Append(status.ServerReachable ? "<span class=\"ok\">reachable</span>" : "<span class=\"bad\">not reachable</span>")
             .Append(" (last contact ").Append(At(status.LastContactAt)).Append(").");
@@ -86,14 +139,48 @@ public static class StatusEndpoints
         }
 
         page.Append(".</p>");
-        page.Append("<p>Next extraction: <b>").Append(Next(status.NextExtractionAt)).Append("</b>.");
+
+        // The answer to Connect now, as the call itself came out: how long, and what the server said, or why it could not be reached.
+        page.Append("<div class=\"sync\"><form method=\"post\" action=\"/connect-now\" style=\"display:inline\"><button type=\"submit\" title=\"Call the server now, as the agent does every few seconds, and show what it answers.\">Connect now</button></form> ");
+        if (status.LastConnection is { } attempt)
+        {
+            var took = attempt.Elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture);
+            page.Append("Connection test (").Append(At(attempt.At)).Append("): ");
+            if (attempt.Succeeded)
+            {
+                page.Append("<span class=\"ok\">Connected</span> to ").Append(E(status.Server)).Append(" in ").Append(took)
+                    .Append(" ms. The server accepted this agent and its heartbeat, and named ")
+                    .Append(attempt.Devices.ToString(CultureInfo.InvariantCulture)).Append(attempt.Devices == 1 ? " machine or folder." : " machines and folders.");
+            }
+            else
+            {
+                page.Append("<span class=\"bad\">Could not connect</span> to ").Append(E(status.Server)).Append(" (").Append(took).Append(" ms): ").Append(E(attempt.Problem));
+            }
+        }
+
+        page.Append("</div>");
+        page.Append("<div class=\"sync\">Next extraction: <b>").Append(Next(status.NextExtractionAt)).Append("</b>. ");
+        if (status.SyncRunning)
+        {
+            page.Append("<b>Sync now is running&hellip;</b> ");
+        }
+        else
+        {
+            page.Append("<form method=\"post\" action=\"/sync-now\" style=\"display:inline\"><button type=\"submit\" title=\"Read the machines and folders now and send what is found to the server, instead of waiting for the next extraction.\">Sync now</button></form> ");
+        }
+
+        if (status.LastLocalSync is { } local)
+        {
+            page.Append("Last <i>Sync now</i> on this computer (").Append(At(local.CompletedAt)).Append("): ").Append(E(local.Summary));
+        }
+
         if (status.LastSyncNow is { } sync)
         {
             page.Append(" Last <i>Sync now</i> from the server (request ").Append(sync.RequestId.ToString(CultureInfo.InvariantCulture)).Append(", ")
                 .Append(At(sync.CompletedAt)).Append("): ").Append(E(sync.Summary));
         }
 
-        page.Append("</p>");
+        page.Append("</div>");
 
         page.Append("<table><thead><tr><th>Machine</th><th>Address</th><th>Connection</th><th>Last extraction</th><th>Next extraction</th><th>Taken (last / total)</th><th>Delivered</th><th>Waiting</th><th>Firmware</th></tr></thead><tbody>");
         foreach (var d in status.Devices)
@@ -146,6 +233,6 @@ public static class StatusEndpoints
 
         return page.Append("<title>").Append(WebUtility.HtmlEncode(title)).Append("</title><style>body{font-family:Segoe UI,sans-serif;margin:2rem;color:#222}")
             .Append("table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:.45rem .6rem;text-align:left}")
-            .Append(".ok{color:#0a7d33;font-weight:600}.bad{color:#b3261e;font-weight:600}.muted{color:#666}.pager{margin:1rem 0}.pager *{margin-right:.6rem}</style></head><body>");
+            .Append(".ok{color:#0a7d33;font-weight:600}.bad{color:#b3261e;font-weight:600}.muted{color:#666}.sync{margin:1rem 0}.pager{margin:1rem 0}.pager *{margin-right:.6rem}</style></head><body>");
     }
 }

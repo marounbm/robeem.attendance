@@ -21,9 +21,9 @@ public sealed class FakeAgentsApiClient : IAgentsApiClient
     /// <summary>Gets the platform of the last package asked for.</summary>
     public string? LastPlatform { get; private set; }
 
-    public AgentSyncNowResult SyncNowResult { get; set; } = new(true, null);
+    public AgentDeleteResult DeleteResult { get; set; } = new(true, null);
 
-    public List<int> SyncRequests { get; } = [];
+    public List<int> DeleteRequests { get; } = [];
 
     public Task<IReadOnlyList<AgentItem>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<AgentItem>>(Agents.ToList());
 
@@ -39,10 +39,10 @@ public sealed class FakeAgentsApiClient : IAgentsApiClient
     public Task<IReadOnlyList<AgentPlatformItem>> ListPlatformsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<AgentPlatformItem>>(Platforms.ToList());
 
-    public Task<AgentSyncNowResult> SyncNowAsync(int id, CancellationToken cancellationToken)
+    public Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken)
     {
-        SyncRequests.Add(id);
-        return Task.FromResult(SyncNowResult);
+        DeleteRequests.Add(id);
+        return Task.FromResult(DeleteResult);
     }
 
     public Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken)

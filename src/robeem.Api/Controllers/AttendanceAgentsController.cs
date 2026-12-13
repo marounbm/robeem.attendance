@@ -53,6 +53,22 @@ public sealed class AttendanceAgentsController : ControllerBase
     }
 
     /// <summary>
+    /// Deletes an agent that nothing uses. 204 when deleted, 404 when there is no such agent, 409 with the reason when it is online or a
+    /// connection still names it (nothing is changed then).
+    /// </summary>
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
+    {
+        var result = await _agents.DeleteAsync(id, cancellationToken);
+        return result.Outcome switch
+        {
+            AgentDeleteOutcome.Deleted => NoContent(),
+            AgentDeleteOutcome.NotFound => NotFound(),
+            _ => Problem(statusCode: StatusCodes.Status409Conflict, title: "The agent cannot be deleted.", detail: result.Message),
+        };
+    }
+
+    /// <summary>
     /// Makes the agent's package: the published agent with this tenant's configuration and a new token. The previous token stops working.
     /// 409 when this server has no published agent, or its address would not be https; nothing is changed then.
     /// </summary>

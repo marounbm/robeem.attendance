@@ -237,6 +237,35 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Delete_Is204ForAnAgentNothingUses_AndRefusedWithTheReasonOtherwise()
+    {
+        var administrator = TestApi.As(1, AttendanceRoles.IntegrationAdministrator);
+
+        var deleted = await _api.Send(HttpMethod.Delete, "api/attendance/agents/1", administrator);
+        _agents.DeleteRefusal = "A connection of 'Office machines' uses this agent.";
+        var refused = await _api.Send(HttpMethod.Delete, "api/attendance/agents/1", administrator);
+        var missing = await _api.Send(HttpMethod.Delete, "api/attendance/agents/99", administrator);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("uses this agent", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(1, _agents.Deleted);
+    }
+
+    [Theory]
+    [InlineData(AttendanceRoles.Employee)]
+    [InlineData(AttendanceRoles.Manager)]
+    [InlineData(AttendanceRoles.HRAdministrator)]
+    [InlineData(AttendanceRoles.PayrollAdministrator)]
+    public async Task OnlyAnIntegrationAdministrator_DeletesAnAgent(string role)
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Delete, "api/attendance/agents/1", TestApi.As(1, role))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _api.Send(HttpMethod.Delete, "api/attendance/agents/1", null)).StatusCode);
+        Assert.Equal(0, _agents.Deleted);
+    }
+
+    [Fact]
     public async Task AMissingAgent_Is404_AndNoTokenIsIssued()
     {
         var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/99/package", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
@@ -410,6 +439,11 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         /// <summary>Gets or sets the reason a <i>Sync now</i> is refused with; null: it is accepted.</summary>
         public string? SyncRefusal { get; set; }
 
+        public int Deleted { get; private set; }
+
+        /// <summary>Gets or sets the reason a delete is refused with; null: it is deleted.</summary>
+        public string? DeleteRefusal { get; set; }
+
         public Task<AgentSyncRequestResult> RequestSyncAsync(int id, CancellationToken cancellationToken)
         {
             if (id != 1)
@@ -424,6 +458,22 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
 
             SyncsRequested++;
             return Task.FromResult(new AgentSyncRequestResult(AgentSyncOutcome.Requested));
+        }
+
+        public Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken)
+        {
+            if (id != 1)
+            {
+                return Task.FromResult(new AgentDeleteResult(AgentDeleteOutcome.NotFound));
+            }
+
+            if (DeleteRefusal is not null)
+            {
+                return Task.FromResult(new AgentDeleteResult(AgentDeleteOutcome.Refused, DeleteRefusal));
+            }
+
+            Deleted++;
+            return Task.FromResult(new AgentDeleteResult(AgentDeleteOutcome.Deleted));
         }
 
         public Task<IReadOnlyList<AgentItem>> ListAsync(CancellationToken cancellationToken) =>

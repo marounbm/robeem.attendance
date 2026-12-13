@@ -17,6 +17,7 @@ public sealed class AgentRuntime
     private readonly Dictionary<string, DateTimeOffset> _nextRounds = [];
     private AgentConfigResponse _config;
     private SyncState _sync;
+    private ConnectionAttempt? _lastConnectAttempt;
 
     public AgentRuntime(string dataFolder)
     {
@@ -71,6 +72,18 @@ public sealed class AgentRuntime
             lock (_gate)
             {
                 return _nextRounds.Count == 0 ? null : _nextRounds.Values.Min();
+            }
+        }
+    }
+
+    /// <summary>Gets what the last <i>Connect now</i> pressed on this computer's status page came to; null when none was pressed since the agent started.</summary>
+    public ConnectionAttempt? LastConnectAttempt
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _lastConnectAttempt;
             }
         }
     }
@@ -148,6 +161,15 @@ public sealed class AgentRuntime
                 _sync = new SyncState { HandledId = _sync.HandledId, Report = null, Last = _sync.Last };
                 SaveSync();
             }
+        }
+    }
+
+    /// <summary>Keeps what a <i>Connect now</i> came to, for the status page.</summary>
+    public void ConnectAttempted(ConnectionAttempt attempt)
+    {
+        lock (_gate)
+        {
+            _lastConnectAttempt = attempt;
         }
     }
 

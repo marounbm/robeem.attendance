@@ -36,7 +36,10 @@ public static class AgentServiceCollectionExtensions
         services.AddSingleton<DevicePoller>();
         services.AddSingleton<FolderPoller>();
         services.AddSingleton<SyncNowCoordinator>();
-        services.AddHostedService<HeartbeatWorker>();
+
+        // The status page's Connect now makes the heartbeat's very call, so it is shared like the pollers.
+        services.AddSingleton<HeartbeatWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<HeartbeatWorker>());
         services.AddHostedService(provider => provider.GetRequiredService<DevicePoller>());
         services.AddHostedService(provider => provider.GetRequiredService<FolderPoller>());
         services.AddHostedService<OutboxSender>();

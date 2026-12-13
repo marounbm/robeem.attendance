@@ -41,6 +41,22 @@ public sealed class AgentsController : Controller
         return Done(result, $"Agent '{input.Name}' was saved.");
     }
 
+    /// <summary>Deletes an agent that nothing uses. The server decides: an online agent, or one a connection names, is refused with the reason.</summary>
+    [HttpPost]
+    public async Task<IActionResult> Delete(int id, string? name, CancellationToken cancellationToken)
+    {
+        var result = await _agents.DeleteAsync(id, cancellationToken);
+        if (!result.Found)
+        {
+            return NotFound();
+        }
+
+        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
+            ? $"Agent '{name}' was deleted."
+            : result.Problem;
+        return RedirectToAction(nameof(Index));
+    }
+
     /// <summary>Makes the package and sends it. The agent gets a new token, so the package that was installed before stops working.</summary>
     [HttpPost]
     public async Task<IActionResult> Package(int id, string? platform, CancellationToken cancellationToken)
@@ -57,25 +73,6 @@ public sealed class AgentsController : Controller
         }
 
         return File(content, package.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "application/zip" : "application/gzip", package.FileName);
-    }
-
-    /// <summary>
-    /// Asks the agent to read its machines and folders and send what it finds now. The agent only calls out, so it starts within about a
-    /// heartbeat (30 seconds) of the click; the list shows the request waiting, then what the agent did.
-    /// </summary>
-    [HttpPost]
-    public async Task<IActionResult> SyncNow(int id, CancellationToken cancellationToken)
-    {
-        var result = await _agents.SyncNowAsync(id, cancellationToken);
-        if (!result.Found)
-        {
-            return NotFound();
-        }
-
-        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
-            ? "Sync requested. The agent picks it up within about 30 seconds, reads its machines and folders, and sends what it finds."
-            : result.Problem;
-        return RedirectToAction(nameof(Index));
     }
 
     private static ApiSaveResult Invalid() => ApiSaveResult.Invalid(new Dictionary<string, string> { [string.Empty] = "Give the agent a name." });

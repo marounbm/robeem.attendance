@@ -3,56 +3,111 @@
     ViewData["Title"] = "Agents";
 }
 
-<h1 class="h3 mb-3">Agents</h1>
-
-<p class="text-muted">
-    The punch machines are in your office and robeem is online, so an <b>agent</b> bridges them: a small program installed on a computer
-    in the office. It reads the machines (and the folders of exported files) on the office network and sends their punches to robeem over an
-    outbound, encrypted connection; if the internet is down, it keeps the punches and sends them when it is back. Make an agent here, download
-    its package for the office computer's system (already configured for this tenant, with the configuration sealed in <code>agent.bin</code>),
-    install it as described below, then add the machines on the
-    <a asp-controller="Devices" asp-action="Setup">Devices</a> screen and choose this agent for them.
-</p>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Agents</h1>
+        <p class="text-muted mb-0 agents-intro">
+            An <b>agent</b> is a small program installed on a computer in the office. It reads the punch machines and the folders of exported files on the
+            office network and sends their punches to robeem over an outbound, encrypted connection. If the internet is down it keeps the punches and
+            sends them when it is back.
+        </p>
+    </div>
+    <button type="button" class="btn btn-primary" data-bs-toggle="collapse" data-bs-target="#make-agent" aria-expanded="@(Model.Agents.Count == 0 ? "true" : "false")" aria-controls="make-agent">
+        <span aria-hidden="true">+</span> Make an agent
+    </button>
+</div>
 
 <partial name="_StatusMessage" />
+
+<div class="collapse @(Model.Agents.Count == 0 ? "show" : string.Empty) mb-3" id="make-agent">
+    <div class="card">
+        <div class="card-body">
+            <form method="post" asp-action="Create" class="row g-2 align-items-end">
+                <input type="hidden" name="IsActive" value="true" />
+                <div class="col-md-6 col-lg-5">
+                    <label class="form-label small mb-1" for="new-agent-name">Name of the agent</label>
+                    <input id="new-agent-name" name="Name" class="form-control" required maxlength="255" placeholder="e.g. Head office PC" />
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary">Make agent</button>
+                </div>
+            </form>
+            <div class="form-text mt-2">
+                Name the computer or the place, so that you can tell agents apart. Then download its package: it holds the agent's secret token, sealed
+                in <code>agent.bin</code>, so keep it private.
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (Model.Agents.Count > 0)
+{
+    var online = Model.Agents.Count(a => a.IsActive && a.Online);
+    var waiting = Model.Agents.Count(a => a.IsActive && !a.Online);
+    var off = Model.Agents.Count(a => !a.IsActive);
+    <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Summary of the agents">
+        <span class="badge rounded-pill text-bg-light border fs-6 fw-normal">@Model.Agents.Count @(Model.Agents.Count == 1 ? "agent" : "agents")</span>
+        <span class="badge rounded-pill text-bg-success fs-6 fw-normal">@online online</span>
+        @if (waiting > 0)
+        {
+            <span class="badge rounded-pill text-bg-warning fs-6 fw-normal">@waiting not answering</span>
+        }
+        @if (off > 0)
+        {
+            <span class="badge rounded-pill text-bg-secondary fs-6 fw-normal">@off switched off</span>
+        }
+    </div>
+}
 
 <div class="card mb-3">
     @if (Model.Agents.Count == 0)
     {
-        <div class="card-body text-muted">No agent yet. Make the first one below.</div>
+        <div class="card-body text-center text-muted py-5">
+            <p class="h5 mb-1">No agent yet</p>
+            <p class="mb-0">Make the first one above, download its package and install it on the office computer.</p>
+        </div>
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
+        @* Not a scrolling box (no table-responsive): the table fits the page and its text wraps, and the menus of the Download and More buttons open over the page instead of being clipped inside the table. *@
+        <div class="agents-table-wrap">
+            <table class="table table-hover align-middle mb-0 agents-table">
                 <thead class="table-light">
                     <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">Key</th>
+                        <th scope="col">Agent</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Last seen</th>
                         <th scope="col" title="When the agent will next read its machines and folders, as it last told robeem.">Next extraction</th>
-                        <th scope="col">Computer</th>
-                        <th scope="col">Platform</th>
-                        <th scope="col">Version</th>
                         <th scope="col" class="text-end">Devices</th>
-                        <th scope="col">Package issued</th>
-                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        <th scope="col" class="d-none d-xl-table-cell">Package issued</th>
+                        <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var agent in Model.Agents)
                     {
-                        <tr>
+                        <tr class="@(agent.IsActive ? string.Empty : "text-muted")">
                             <td>
-                                <form method="post" asp-action="Update" asp-route-id="@agent.Id" class="d-flex gap-2 align-items-center">
-                                    <label class="visually-hidden" for="agent-name-@agent.Id">Name</label>
-                                    <input id="agent-name-@agent.Id" name="Name" value="@agent.Name" class="form-control form-control-sm" required maxlength="255" />
-                                    <input type="hidden" name="IsActive" value="@(agent.IsActive ? "true" : "false")" />
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary">Rename</button>
-                                </form>
+                                <div class="fw-semibold">@agent.Name</div>
+                                <div class="small text-muted">
+                                    <code title="The agent's public id. Its token, sealed in the agent's agent.bin, reads rbm_{key}_{secret}: the key in it is this one.">@agent.AgentKey</code>
+                                </div>
+                                @if (agent.MachineName.Length > 0 || agent.Platform.Length > 0 || agent.AgentVersion.Length > 0)
+                                {
+                                    <div class="small text-muted">
+                                        @string.Join(" · ", new[] { agent.MachineName, agent.Platform, agent.AgentVersion.Length == 0 ? string.Empty : "v" + agent.AgentVersion }.Where(s => s.Length > 0))
+                                    </div>
+                                }
+
+                                <div class="collapse mt-2" id="rename-@agent.Id">
+                                    <form method="post" asp-action="Update" asp-route-id="@agent.Id" class="d-flex gap-2 align-items-center">
+                                        <label class="visually-hidden" for="agent-name-@agent.Id">Name</label>
+                                        <input id="agent-name-@agent.Id" name="Name" value="@agent.Name" class="form-control form-control-sm" required maxlength="255" />
+                                        <input type="hidden" name="IsActive" value="@(agent.IsActive ? "true" : "false")" />
+                                        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#rename-@agent.Id">Cancel</button>
+                                    </form>
+                                </div>
                             </td>
-                            <td><code title="The agent's public id. Its token, sealed in the agent's agent.bin, reads rbm_{key}_{secret}: the key in it is this one.">@agent.AgentKey</code></td>
                             <td>
                                 @if (!agent.IsActive)
                                 {
@@ -70,19 +125,16 @@
                                 {
                                     <span class="badge text-bg-danger" title="It has not called robeem for a while: is the office computer on, and online?">Offline</span>
                                 }
+
+                                <div class="small text-muted mt-1">
+                                    @(agent.LastSeenAt is null ? "Never seen" : "Seen " + DisplayFormats.DateTimeSeconds(agent.LastSeenAt))
+                                </div>
                             </td>
-                            <td class="text-nowrap">@DisplayFormats.DateTimeSeconds(agent.LastSeenAt)</td>
-                            <td class="text-nowrap">@DisplayFormats.InstantLocalSeconds(agent.NextExtractionAt)</td>
-                            <td>@(agent.MachineName.Length == 0 ? "—" : agent.MachineName)</td>
-                            <td>@(agent.Platform.Length == 0 ? "—" : agent.Platform)</td>
-                            <td>@(agent.AgentVersion.Length == 0 ? "—" : agent.AgentVersion)</td>
+                            <td>@DisplayFormats.InstantLocalSeconds(agent.NextExtractionAt)</td>
                             <td class="text-end"><a asp-controller="Devices" asp-action="Index">@agent.DeviceCount</a></td>
-                            <td class="text-nowrap">@DisplayFormats.DateTime(agent.TokenIssuedAt)</td>
-                            <td class="text-end text-nowrap">
-                                <form method="post" asp-action="SyncNow" asp-route-id="@agent.Id" class="d-inline">
-                                    <button type="submit" class="btn btn-sm btn-success" disabled="@(!agent.IsActive || !agent.Online || agent.SyncPending)"
-                                            title="@(!agent.IsActive ? "The agent is switched off." : !agent.Online ? "The agent is not online: it cannot hear the request." : agent.SyncPending ? "A sync is already waiting for the agent." : "Read the machines and folders now and send what is found to robeem. The agent starts within about 30 seconds.")">Sync now</button>
-                                </form>
+                            <td class="d-none d-xl-table-cell">@DisplayFormats.DateTime(agent.TokenIssuedAt)</td>
+                            <td class="text-end">
+                                <div class="d-inline-flex flex-wrap justify-content-end gap-1">
                                 <div class="btn-group">
                                     <button type="button" class="btn btn-sm btn-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" disabled="@(!agent.IsActive)">Download agent</button>
                                     <ul class="dropdown-menu dropdown-menu-end">
@@ -100,21 +152,31 @@
                                         }
                                     </ul>
                                 </div>
-                                <form method="post" asp-action="Update" asp-route-id="@agent.Id" class="d-inline">
-                                    <input type="hidden" name="Name" value="@agent.Name" />
-                                    <input type="hidden" name="IsActive" value="@(agent.IsActive ? "false" : "true")" />
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary">@(agent.IsActive ? "Switch off" : "Switch on")</button>
-                                </form>
-                                @if (agent.SyncPending)
-                                {
-                                    <div class="small text-muted mt-1" data-sync-pending>
-                                        Sync requested @DisplayFormats.DateTimeSeconds(agent.SyncRequestedAt) by @agent.SyncRequestedBy: waiting for the agent (it checks about every 30 seconds)…
-                                    </div>
-                                }
-                                else if (agent.LastSyncAt is not null)
-                                {
-                                    <div class="small text-muted mt-1">Last sync @DisplayFormats.DateTimeSeconds(agent.LastSyncAt): @agent.LastSyncSummary</div>
-                                }
+                                <div class="btn-group">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions for @agent.Name">More</button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li>
+                                            <button type="button" class="dropdown-item" data-bs-toggle="collapse" data-bs-target="#rename-@agent.Id">Rename</button>
+                                        </li>
+                                        <li>
+                                            <form method="post" asp-action="Update" asp-route-id="@agent.Id">
+                                                <input type="hidden" name="Name" value="@agent.Name" />
+                                                <input type="hidden" name="IsActive" value="@(agent.IsActive ? "false" : "true")" />
+                                                <button type="submit" class="dropdown-item">@(agent.IsActive ? "Switch off" : "Switch on")</button>
+                                            </form>
+                                        </li>
+                                        <li><hr class="dropdown-divider" /></li>
+                                        <li>
+                                            <form method="post" asp-action="Delete" asp-route-id="@agent.Id"
+                                                  data-confirm="Delete the agent '@agent.Name'? This cannot be undone." onsubmit="return confirm(this.dataset.confirm);">
+                                                <input type="hidden" name="name" value="@agent.Name" />
+                                                <button type="submit" class="dropdown-item text-danger" disabled="@(agent.DeleteBlockedReason.Length > 0)"
+                                                        title="@(agent.DeleteBlockedReason.Length > 0 ? agent.DeleteBlockedReason : "Delete this agent. Nothing uses it.")">Delete</button>
+                                            </form>
+                                        </li>
+                                    </ul>
+                                </div>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -124,28 +186,35 @@
     }
 </div>
 
-<div class="card">
-    <div class="card-header">Make an agent</div>
-    <div class="card-body">
-        <form method="post" asp-action="Create" class="row g-2 align-items-end">
-            <div class="col-md-6">
-                <label class="form-label small mb-0" for="new-agent-name">Name</label>
-                <input id="new-agent-name" name="Name" class="form-control" required maxlength="255" placeholder="e.g. Head office PC" />
-            </div>
-            <div class="col-md-3">
-                <input type="hidden" name="IsActive" value="true" />
-                <button type="submit" class="btn btn-primary">Make</button>
-            </div>
-        </form>
-        <div class="form-text mt-2">
-            The package holds the agent's secret token, shown nowhere else (sealed in <code>agent.bin</code>). Keep it private. The computer must
-            reach the machines (their IP address and port) and the internet.
-        </div>
+<div class="card mb-3">
+    <div class="card-header fw-semibold">Read a folder of exported files: the steps</div>
+    <div class="card-body small">
+        <p class="text-muted mb-2">
+            Some clocks are read with the maker's own software, which exports a file (CSV, XLS or XLSX) to a folder. An agent can watch that folder and
+            send each file to robeem.
+        </p>
+        <ol class="mb-2">
+            <li><b>Make the agent</b> above (one agent can read several folders and machines), then <b>Download agent</b> for the office computer's system.</li>
+            <li><b>Install it</b> on the computer that can open the export folder: unpack the package <b>completely</b> and run the installer beside its <code>agent.bin</code>.
+                The agent shows <b>Online</b> here within a minute.</li>
+            <li>Open <a asp-controller="Devices" asp-action="Setup">Devices &rarr; Set up a device</a>. Choose the vendor, then the connector
+                <b>Folder of exported files (office agent)</b> (generic CSV layout) or <b>Folder of ZKTeco exports (office agent)</b>. Transport is <i>Device SDK</i>; choose this agent.</li>
+            <li>As the device's <b>address</b>, give the folder's full path <i>on the agent's computer</i>, e.g. <code>C:\Exports\Attendance</code>, and set the
+                <b>time zone</b> the file's times are in.</li>
+            <li><b>Map the file's employee ids</b> to employees on the device page, as for any device.</li>
+            <li>Drop an export file into the folder. Within about a minute the agent sends it, zips the original into the <code>processed</code> subfolder
+                (a refused file goes to <code>rejected</code> with the reason), and it shows in <a asp-controller="Uploads" asp-action="Index">Upload attendance</a>.</li>
+        </ol>
+        <p class="mb-0 text-muted">
+            The folder must be a <b>local path</b>, or a share the computer's system account can read and write: a mapped drive letter (<code>Z:</code>) does
+            not exist for the agent's service. The agent's own page on that computer, <code>http://127.0.0.1:5199/</code>, shows the folder, the files waiting
+            and a <b>Sync now</b> button.
+        </p>
     </div>
 </div>
 
-<div class="card mt-3">
-    <div class="card-header">Installing an agent</div>
+<div class="card">
+    <div class="card-header fw-semibold">Installing an agent</div>
     <div class="card-body small">
         <p class="mb-2">
             Download the package for the office computer's system (<b>Download agent</b>), unzip or unpack it <b>all of it</b> on that computer, and install.
@@ -166,13 +235,3 @@
         <p class="mt-2 mb-0 text-muted">Uninstall: Windows, Settings &gt; Apps &gt; robeem Attendance Agent; Linux and macOS, <code>sudo ./uninstall.sh</code> from the unpacked folder. The agent's queue is kept.</p>
     </div>
 </div>
-
-@section Scripts {
-    @if (Model.AnySyncPending)
-    {
-        <script>
-            // A sync is waiting for an agent: look again soon, so the answer appears without the person pressing refresh.
-            setTimeout(function () { window.location.reload(); }, 5000);
-        </script>
-    }
-}

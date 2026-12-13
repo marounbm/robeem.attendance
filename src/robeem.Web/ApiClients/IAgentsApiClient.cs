@@ -17,6 +17,6 @@ public interface IAgentsApiClient
     /// <summary>Makes the agent's package for <paramref name="platform"/>, which gives it a new token: the one before stops working. Null when there is no such agent.</summary>
     Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken);
 
-    /// <summary>Asks the agent to read its machines and folders and send what it finds now.</summary>
-    Task<AgentSyncNowResult> SyncNowAsync(int id, CancellationToken cancellationToken);
+    /// <summary>Deletes an agent that nothing uses; the server refuses, with the reason, one that is online or that a connection names.</summary>
+    Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken);
 }

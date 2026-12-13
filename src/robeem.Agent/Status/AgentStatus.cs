@@ -1,3 +1,4 @@
+using robeem.Agent.Sync;
 using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Agent.Status;
@@ -28,6 +29,18 @@ public sealed class AgentStatus
 
     /// <summary>Gets what the last <i>Sync now</i> from the server did, and when; null when none was asked for since the agent was installed.</summary>
     public AgentSyncReport? LastSyncNow { get; init; }
+
+    /// <summary>Gets the folder the log files are in (see <c>/logs</c>).</summary>
+    public string LogFolder { get; init; } = string.Empty;
+
+    /// <summary>Gets what the last <i>Connect now</i> pressed on this page came to; null when none was pressed since the agent started.</summary>
+    public ConnectionAttempt? LastConnection { get; init; }
+
+    /// <summary>Gets a value indicating whether a sync is running now (pressed on this page, or asked for by the server).</summary>
+    public bool SyncRunning { get; init; }
+
+    /// <summary>Gets what the last <i>Sync now</i> pressed on this page did, and when; null when none was pressed since the agent started.</summary>
+    public AgentSyncReport? LastLocalSync { get; init; }
 
     public IReadOnlyList<DeviceStatusRow> Devices { get; init; } = [];
 }

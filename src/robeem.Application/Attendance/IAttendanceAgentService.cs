@@ -28,6 +28,12 @@ public interface IAttendanceAgentService
     /// online, or when an earlier request has not been reported done.
     /// </summary>
     Task<AgentSyncRequestResult> RequestSyncAsync(int id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes an agent that nothing uses: no connection of any integration names it (switched off or not) and it is not online. Anything
+    /// else is refused with the reason, and nothing is changed. The audit log keeps that it was deleted.
+    /// </summary>
+    Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken);
 }
 
 /// <summary>What a downloaded package is preconfigured with.</summary>

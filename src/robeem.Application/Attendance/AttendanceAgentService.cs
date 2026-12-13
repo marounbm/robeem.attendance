@@ -29,7 +29,8 @@ public sealed class AttendanceAgentService : IAttendanceAgentService
     {
         var agents = await _db.AttendanceAgents.AsNoTracking().OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(cancellationToken);
         var counts = await DeviceCountsAsync(cancellationToken);
-        return agents.Select(a => ToItem(a, counts.GetValueOrDefault(a.AgentKey))).ToList();
+        var usage = await UsageAsync(cancellationToken);
+        return agents.Select(a => ToItem(a, counts.GetValueOrDefault(a.AgentKey), usage.GetValueOrDefault(a.AgentKey))).ToList();
     }
 
     public async Task<AgentItem?> GetAsync(int id, CancellationToken cancellationToken)
@@ -41,7 +42,8 @@ public sealed class AttendanceAgentService : IAttendanceAgentService
         }
 
         var counts = await DeviceCountsAsync(cancellationToken);
-        return ToItem(agent, counts.GetValueOrDefault(agent.AgentKey));
+        var usage = await UsageAsync(cancellationToken);
+        return ToItem(agent, counts.GetValueOrDefault(agent.AgentKey), usage.GetValueOrDefault(agent.AgentKey));
     }
 
     public async Task<SaveResult> CreateAsync(AgentInput input, CancellationToken cancellationToken)
@@ -142,10 +144,46 @@ public sealed class AttendanceAgentService : IAttendanceAgentService
         return new AgentSyncRequestResult(AgentSyncOutcome.Requested);
     }
 
+    public async Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        var agent = await _db.AttendanceAgents.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        if (agent is null)
+        {
+            return new AgentDeleteResult(AgentDeleteOutcome.NotFound);
+        }
+
+        var usage = await UsageAsync(cancellationToken);
+        if (DeleteBlockedReason(agent, usage.GetValueOrDefault(agent.AgentKey), _clock.GetLocalNow().DateTime) is { Length: > 0 } reason)
+        {
+            return new AgentDeleteResult(AgentDeleteOutcome.Refused, reason);
+        }
+
+        // Nothing points at an agent by a foreign key (a connection names it by its key), so the row can go; the entry says who it was.
+        _audit.Record(AttendanceAuditActions.AgentChanged, nameof(AttendanceAgent), agent.Id, $"Agent '{agent.Name}' ({agent.AgentKey}) deleted.");
+        _db.AttendanceAgents.Remove(agent);
+        await _db.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Agent {Agent} ({AgentKey}) deleted.", agent.Name, agent.AgentKey);
+        return new AgentDeleteResult(AgentDeleteOutcome.Deleted);
+    }
+
     internal static bool IsOnline(AttendanceAgent agent, DateTime now) =>
         agent.IsActive && agent.LastSeenAt is { } seen && now - seen <= AgentDefaults.OnlineWindow;
 
     private static string Truncate(string text, int length) => text.Length <= length ? text : text[..length];
+
+    // Empty when the agent can be deleted. An online agent is working for somebody; a connection that names it (switched off, or in a paused
+    // integration, too) would be left pointing at nothing.
+    private static string DeleteBlockedReason(AttendanceAgent agent, IReadOnlyList<string>? integrations, DateTime now)
+    {
+        if (integrations is { Count: > 0 })
+        {
+            return $"A connection of {string.Join(", ", integrations.Select(name => $"'{name}'"))} uses this agent. Choose another agent for those connections (or remove them) first.";
+        }
+
+        return IsOnline(agent, now)
+            ? "The agent is online. Switch it off, and uninstall it on its computer, first."
+            : string.Empty;
+    }
 
     private async Task<string> RequesterNameAsync(CancellationToken cancellationToken)
     {
@@ -161,11 +199,13 @@ public sealed class AttendanceAgentService : IAttendanceAgentService
         return _user.Actor;
     }
 
-    private AgentItem ToItem(AttendanceAgent agent, int deviceCount)
+    private AgentItem ToItem(AttendanceAgent agent, int deviceCount, IReadOnlyList<string>? usedBy)
     {
-        var online = IsOnline(agent, _clock.GetLocalNow().DateTime);
+        var now = _clock.GetLocalNow().DateTime;
+        var online = IsOnline(agent, now);
         return new AgentItem
         {
+            DeleteBlockedReason = DeleteBlockedReason(agent, usedBy, now),
             Id = agent.Id,
             Name = agent.Name,
             AgentKey = agent.AgentKey,
@@ -196,6 +236,20 @@ public sealed class AttendanceAgentService : IAttendanceAgentService
         return await _db.AttendanceAgents.AnyAsync(a => a.Name == name && a.Id != existingId, cancellationToken)
             ? "Another agent has this name."
             : null;
+    }
+
+    /// <summary>The integrations whose connections name each agent key, whatever the connection's or the integration's state.</summary>
+    private async Task<Dictionary<string, IReadOnlyList<string>>> UsageAsync(CancellationToken cancellationToken)
+    {
+        var connections = await _db.AttendanceConnections.AsNoTracking()
+            .Where(c => c.Transport == AttendanceTransport.DeviceSdk && c.Settings != null)
+            .Select(c => new { c.Settings, Integration = c.Integration!.DisplayName })
+            .ToListAsync(cancellationToken);
+        return connections
+            .Select(c => (Key: ConnectionSettingsValidator.Parse(c.Settings).GetValueOrDefault(AgentAssignments.AgentIdSetting, string.Empty).Trim(), c.Integration))
+            .Where(c => c.Key.Length > 0)
+            .GroupBy(c => c.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(c => c.Integration).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.Ordinal);
     }
 
     private async Task<Dictionary<string, int>> DeviceCountsAsync(CancellationToken cancellationToken)

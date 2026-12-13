@@ -26,6 +26,9 @@ public sealed class CloudClient
     /// <summary>Gets what went wrong with the last call that failed, in words for this computer's status page.</summary>
     public string LastProblem { get; private set; } = string.Empty;
 
+    /// <summary>Gets why the last call that could not reach the server did not (no such host, refused, certificate, timed out); empty otherwise. Never holds the token.</summary>
+    public string LastDetail { get; private set; } = string.Empty;
+
     /// <summary>The agent's configuration, or null when the server did not give it (the reason is in <see cref="LastProblem"/>).</summary>
     public async Task<AgentConfigResponse?> GetConfigAsync(CancellationToken cancellationToken) =>
         await TryAsync(
@@ -115,8 +118,21 @@ public sealed class CloudClient
         }
     }
 
+    private static string Describe(Exception ex)
+    {
+        var text = ex switch
+        {
+            TaskCanceledException => "The server did not answer in time.",
+            HttpRequestException http => http.InnerException?.Message ?? http.Message,
+            JsonException => "The server's answer could not be read.",
+            _ => ex.Message,
+        };
+        return text.Length <= 200 ? text : text[..200];
+    }
+
     private bool Succeeded(HttpResponseMessage response)
     {
+        LastDetail = string.Empty;
         if (response.IsSuccessStatusCode)
         {
             LastProblem = string.Empty;
@@ -138,6 +154,7 @@ public sealed class CloudClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or NotSupportedException)
         {
             LastProblem = "The server could not be reached.";
+            LastDetail = Describe(ex);
             return default;
         }
     }

@@ -15,8 +15,9 @@ using robeem.Contracts.Attendance.Agent;
 namespace robeem.Tests.OfficeAgent;
 
 /// <summary>
-/// A person presses <i>Sync now</i> on the Agents screen: the agent hears of it with its next configuration, reads its machines at once,
-/// sends what it took, writes what it did to its log and tells the server. It does so once, however often the server repeats the request.
+/// A person presses <i>Sync now</i> on the agent's own status page (and, for a request from an older server, the agent hears of it with its
+/// next configuration): it reads its machines at once, sends what it took and writes what it did to its log. A request from the server is
+/// reported back to it and is run once, however often the server repeats it.
 /// </summary>
 public sealed class SyncNowTests : IDisposable
 {
@@ -75,6 +76,74 @@ public sealed class SyncNowTests : IDisposable
         Assert.Contains("took 2 punches", report.Summary, StringComparison.Ordinal);
         Assert.Equal(3, _runtime.SyncHandledId);
         Assert.Equal(2, _state.Get(1).TotalDelivered);
+    }
+
+    [Fact]
+    public async Task ASyncNowPressedOnThisComputer_ReadsAndSends_IsLogged_IsRunOnceAtATime_AndLeavesTheServersRequestsAlone()
+    {
+        _runtime.ConfigReceived(new AgentConfigResponse { Devices = [Assignment()] });
+        _machine.Delay = TimeSpan.FromMilliseconds(200);
+        using var sender = StartSender();
+        var coordinator = Coordinator();
+
+        Assert.True(coordinator.TryStartLocal(CancellationToken.None));
+        Assert.True(coordinator.IsRunning);
+        Assert.False(coordinator.TryStartLocal(CancellationToken.None));
+        Assert.Contains("Sync now is running", StatusEndpoints.Render(StatusEndpoints.Build(_runtime, _state, _outbox, _options, coordinator)), StringComparison.Ordinal);
+
+        await coordinator.Running!;
+
+        Assert.Equal(1, _machine.Reads);
+        var sent = Assert.Single(_server.Punches);
+        Assert.Equal(["1001", "1002"], sent.Punches.Select(p => p.EmployeeId));
+        Assert.Contains(_log.Lines, l => l.StartsWith("Information: Sync now pressed on this computer finished:", StringComparison.Ordinal));
+        Assert.Contains("took 2 punches", coordinator.LastLocal!.Summary, StringComparison.Ordinal);
+
+        // It has no request number: the server's numbering and the report it is waiting for are untouched.
+        Assert.Equal(0, _runtime.SyncHandledId);
+        Assert.Null(_runtime.SyncReport);
+
+        var page = StatusEndpoints.Render(StatusEndpoints.Build(_runtime, _state, _outbox, _options, coordinator));
+        Assert.Contains("action=\"/sync-now\"", page, StringComparison.Ordinal);
+        Assert.Contains("Last <i>Sync now</i> on this computer", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sync now is running", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALocalSyncNowThatFails_IsLogged_AndTheButtonComesBack()
+    {
+        _runtime.ConfigReceived(new AgentConfigResponse { Devices = [Assignment()] });
+        _machine.Failure = new DeviceReadException("Refused", "The machine refused the connection.");
+        var coordinator = Coordinator();
+
+        Assert.True(coordinator.TryStartLocal(CancellationToken.None));
+        await coordinator.Running!;
+
+        Assert.Contains(_log.Lines, l => l.StartsWith("Warning: Sync now pressed on this computer finished with problems:", StringComparison.Ordinal));
+        Assert.False(coordinator.IsRunning);
+        Assert.True(coordinator.TryStartLocal(CancellationToken.None));
+        await coordinator.Running!;
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1:5199", null, true)]
+    [InlineData("localhost:5199", "http://localhost:5199", true)]
+    [InlineData("127.0.0.1:5199", "http://127.0.0.1:5199", true)]
+    [InlineData("127.0.0.1:5199", "https://evil.example", false)]
+    [InlineData("127.0.0.1:5199", "null", false)]
+    [InlineData("evil.example:5199", null, false)]
+    [InlineData("evil.example:5199", "http://evil.example:5199", false)]
+    public void OnlyTheStatusPageItself_MayPressSyncNow(string host, string? origin, bool allowed)
+    {
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Request.Scheme = "http";
+        context.Request.Host = new Microsoft.AspNetCore.Http.HostString(host);
+        if (origin is not null)
+        {
+            context.Request.Headers.Origin = origin;
+        }
+
+        Assert.Equal(allowed, StatusEndpoints.IsFromThisComputersPage(context.Request));
     }
 
     [Fact]

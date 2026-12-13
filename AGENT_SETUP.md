@@ -80,23 +80,26 @@ there is no `agent.bin`, and is deleted when one is imported.
 The **Agents** screen shows each agent's **next extraction**: when it will next read its machines and folders (every 60 seconds; the agent
 reports it with each heartbeat, so it is the agent's own clock and it shows only while the agent is online).
 
-**Sync now** asks the agent to read its machines and folders at once and send what it finds, instead of waiting for the next round. The
-agent only calls out, so the request waits for its next call (every 30 seconds): it starts within about half a minute. The button is off
-for an agent that is switched off or not online, and while an earlier request waits. The screen shows the request waiting, then what the
-agent did ("Last sync …: took N punches …").
+**Sync now** is on the agent's own status page, on the office computer (`http://127.0.0.1:5199/`). It reads the machines and folders at
+once and sends what it finds, instead of waiting for the next round. There is no Sync now on the **Agents** screen of robeem: it is
+pressed where the agent is. The page shows *Sync now is running…* while it works (the page reloads every 10 seconds), then what it did
+("Last Sync now on this computer (<time>): Looked at 2 machines and folders: took 7 punches …"). Only that page can press it: a request
+that is not addressed to `127.0.0.1`/`localhost`, or that a browser says came from another site, is refused (403). Pressing it while a sync
+is running does nothing.
 
 What is written, so that it can be found afterwards:
 
-- **The agent's log** (below): `Sync now requested from the server by <name> (request N, asked <time>). Reading the machines and folders.`,
-  then the usual lines for each machine and file (`Took 2 punches from Front door.`, `Sent export.csv from Exports: 5 punches.`), then
-  `Sync now N finished: Looked at 2 machines and folders: took 7 punches from 1 file; 0 punches are still waiting to be sent.` (a warning,
+- **The agent's log** (below): `Sync now pressed on this computer. Reading the machines and folders.`, then the usual lines for each
+  machine and file (`Took 2 punches from Front door.`, `Sent export.csv from Exports: 5 punches.`), then
+  `Sync now pressed on this computer finished: Looked at 2 machines and folders: took 7 punches from 1 file; 0 punches are still waiting to be sent.` (a warning,
   `finished with problems`, when a machine could not be read or punches are still waiting after a minute).
-- **The server's audit log** (`AgentChanged`): who asked, and the agent's one-sentence summary when it reports. The Api's log has the same
-  two lines.
-- **The status page** on the office computer: *Next extraction* (also per machine) and the last Sync now.
+- **The status page**: *Next extraction* (also per machine) and the last Sync now.
 
-A request is run once, however many times the server repeats it, and not again after the agent restarts. A machine is never read twice at
-the same time: a Sync now that coincides with the timer waits for it.
+A machine is never read twice at the same time: a Sync now that coincides with the timer waits for it. Nothing about a local Sync now goes
+to the server; the punches it sends arrive like any others.
+
+(The Api still has `POST api/attendance/agents/{id}/sync-now`, which an agent hears of with its next configuration and reports back to
+the server. The Agents screen no longer has a button for it.)
 
 ## A folder of exported files (instead of a machine)
 
@@ -131,13 +134,41 @@ Windows the service runs as the local system account, so the folder must be a **
 write; a mapped drive letter (`Z:`) does not exist for the service. If the folder cannot be opened the agent says *FolderNotFound* and the
 Devices screen shows the reason.
 
+## Connect now, and the log files (on the office computer)
+
+The agent's status page, `http://127.0.0.1:5199/`, has two more things for the person at that computer:
+
+- **Connect now** calls the server at once, with the very call the agent makes every 30 seconds (its configuration, then the heartbeat), and
+  the page answers as soon as it is back (at most 20 seconds): *Connected to https://… in 230 ms. The server accepted this agent and its
+  heartbeat, and named 2 machines and folders.* or *Could not connect to … (35 ms): The server could not be reached. (No such host is
+  known.)* A token the server does not accept says so, and to download a new package. The answer stays on the page ("Connection test
+  (time)") until the next press. It carries no token, and it also refreshes the page's *Server … reachable* line.
+- **View the log files** (`/logs`) lists the agent's log files, newest first, with size and last-written time, and each file opens as plain
+  text (`/logs/agent-20261213.log`; a file over 1 MB is shown from its end, from a whole line, with a note). Only the agent's own
+  `agent-yyyyMMdd.log` files can be opened: any other name, or a path, is not found. The folder is shown on the page
+  (`%ProgramData%\robeem Agent\logs` on Windows).
+
+Both, like Sync now, answer only the page itself: a request not addressed to `127.0.0.1`/`localhost`, or that a browser says came from
+another site, is refused (403).
+
+## Deleting an agent
+
+**Agents → More → Delete** removes an agent nothing uses (`DELETE api/attendance/agents/{id}`). It is refused, with the reason, when:
+
+- **a connection names it**, whatever the state of the connection or its integration (the connection's `agentId` setting holds the agent's key, so
+  the database would be left pointing at nothing): choose another agent for those connections, or remove them, first; or
+- **it is online** (it called the server within the last minute and a half): switch it off, and uninstall it on its computer, first.
+
+The button is disabled, with the reason as its tooltip, while either holds. Deleting is permanent and is recorded in the audit log
+(`AgentChanged`: "Agent 'name' (key) deleted"). An agent still installed somewhere is refused from then on (401), like one that is switched off.
+
 ## What you see
 
 | Where | What |
 |---|---|
-| **Agents** (cloud) | Online / Offline / not installed yet, last seen, **next extraction**, the computer, platform and version, how many devices, when its package was issued, **Sync now** and its last result |
+| **Agents** (cloud) | Online / Offline / not installed yet, last seen, **next extraction**, the computer, platform and version, how many devices, when its package was issued, and **Download agent** |
 | **Devices** (cloud) | *Read by* (agent and address), *Machine* (Connected, Unreachable with the reason, not reported), *Last extraction*, *Punches (last / total)* |
-| `http://127.0.0.1:5199/` (office) | Server reachable, next extraction, the last Sync now, punches waiting to be sent, and per machine: connection, last and next extraction, taken (last / total), delivered, waiting, firmware. `/status.json` is the same as data |
+| `http://127.0.0.1:5199/` (office) | Server reachable, next extraction, the **Sync now** button and its last result, punches waiting to be sent, and per machine: connection, last and next extraction, taken (last / total), delivered, waiting, firmware. `/status.json` is the same as data |
 | `http://127.0.0.1:5199/waiting` (office) | The punches waiting to be sent, a page at a time (10 to 200), in the order they will go: machine, user id, time, type, when taken. Linked from the waiting counts on the status page (`?device=` for one machine). Read only |
 
 *Last extraction* is when punches were last taken from the machine, and the count is how many that took. A round that finds nothing new
@@ -165,7 +196,7 @@ The service writes a log file, **one file a day**, to `logs\agent-yyyyMMdd.log` 
 the service starts and every six hours after, by the date in the file name. A line reads
 `2026-12-12 09:30:00.123 +02:00 [WRN] robeem.Agent.Sync.FolderPoller: ...`.
 
-It holds what the agent did and what went wrong: punches taken from a machine, files sent, every Sync now (asked, and finished), a machine or
+It holds what the agent did and what went wrong: punches taken from a machine, files sent, every Sync now (pressed, and finished), a machine or
 folder that could not be read, a server that did not answer or did not accept the token, a file or batch that was refused, and the reason
 an agent **did not start** (for example an `agent.bin` that is missing or cannot be opened). It never holds the agent's token. The
 framework's own messages (every HTTP request, the listening address) are left out. If the status page at `http://127.0.0.1:5199/` does not

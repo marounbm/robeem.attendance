@@ -41,22 +41,22 @@ public sealed class AgentsApiClient : IAgentsApiClient
         return await ApiResponses.ReadAsync<List<AgentPlatformItem>>(response, cancellationToken);
     }
 
-    public async Task<AgentSyncNowResult> SyncNowAsync(int id, CancellationToken cancellationToken)
+    public async Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/sync-now", null, cancellationToken);
+        using var response = await _http.DeleteAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return new AgentSyncNowResult(false, null);
+            return new AgentDeleteResult(false, null);
         }
 
-        // The server says why an agent cannot sync now: switched off, not online, or a sync already waiting.
+        // The server says why an agent cannot be deleted: it is online, or a connection still names it.
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
-            return new AgentSyncNowResult(true, await ReadProblemAsync(response, cancellationToken));
+            return new AgentDeleteResult(true, await ReadProblemAsync(response, cancellationToken));
         }
 
         await ApiResponses.EnsureSuccessAsync(response, cancellationToken);
-        return new AgentSyncNowResult(true, null);
+        return new AgentDeleteResult(true, null);
     }
 
     public async Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken)

@@ -261,6 +261,56 @@ public sealed class AgentFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task AConnectionAttempt_SaysThatItWorked_HowLongItTook_AndWhatTheServerNamed()
+    {
+        _server.Config = new AgentConfigResponse { Devices = [Assignment(1, "Front door"), Assignment(2, "Back door")] };
+
+        var attempt = await new HeartbeatWorker(_cloud, _runtime, _state, NullLogger<HeartbeatWorker>.Instance).RunOnceAsync(CancellationToken.None);
+        _runtime.ConnectAttempted(attempt);
+
+        Assert.True(attempt.Succeeded);
+        Assert.Equal((2, string.Empty), (attempt.Devices, attempt.Problem));
+        Assert.True(attempt.Elapsed >= TimeSpan.Zero);
+        var html = StatusEndpoints.Render(StatusEndpoints.Build(_runtime, _state, _outbox, _options));
+        Assert.Contains("action=\"/connect-now\"", html, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"/logs\">View the log files</a>", html, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"ok\">Connected</span> to https://example.test", html, StringComparison.Ordinal);
+        Assert.Contains("named 2 machines and folders", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AConnectionAttemptThatFails_SaysWhy_WithTheReasonTheNetworkGave_AndNeverShowsTheToken()
+    {
+        _server.Down = true;
+
+        var attempt = await new HeartbeatWorker(_cloud, _runtime, _state, NullLogger<HeartbeatWorker>.Instance).RunOnceAsync(CancellationToken.None);
+        _runtime.ConnectAttempted(attempt);
+
+        Assert.False(attempt.Succeeded);
+        Assert.Equal("The server could not be reached. (The server is down.)", attempt.Problem);
+        var html = StatusEndpoints.Render(StatusEndpoints.Build(_runtime, _state, _outbox, _options));
+        Assert.Contains("<span class=\"bad\">Could not connect</span>", html, StringComparison.Ordinal);
+        Assert.Contains("The server is down.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(_options.Token, html, StringComparison.Ordinal);
+
+        // A server that answers again is connected again, and the page says so at the next press.
+        _server.Down = false;
+        _server.Config = new AgentConfigResponse();
+        Assert.True((await new HeartbeatWorker(_cloud, _runtime, _state, NullLogger<HeartbeatWorker>.Instance).RunOnceAsync(CancellationToken.None)).Succeeded);
+    }
+
+    [Fact]
+    public async Task ARejectedToken_IsTheReasonOfAConnectionAttempt_NotAGenericFailure()
+    {
+        _server.ConfigStatus = HttpStatusCode.Unauthorized;
+
+        var attempt = await new HeartbeatWorker(_cloud, _runtime, _state, NullLogger<HeartbeatWorker>.Instance).RunOnceAsync(CancellationToken.None);
+
+        Assert.False(attempt.Succeeded);
+        Assert.Contains("did not accept this agent's token", attempt.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheConfigurationOfAPackage_IsCheckedBeforeTheAgentStarts()
     {
         Assert.Empty(_options.Validate());
@@ -297,6 +347,8 @@ public sealed class AgentFlowTests : IDisposable
     {
         public bool Down { get; set; }
 
+        public HttpStatusCode ConfigStatus { get; set; } = HttpStatusCode.OK;
+
         public HttpStatusCode PunchStatus { get; set; } = HttpStatusCode.Accepted;
 
         public AgentConfigResponse Config { get; set; } = new();
@@ -318,7 +370,7 @@ public sealed class AgentFlowTests : IDisposable
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/config", StringComparison.Ordinal))
             {
-                return Json(HttpStatusCode.OK, Config);
+                return Json(ConfigStatus, Config);
             }
 
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);

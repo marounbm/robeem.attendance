@@ -33,6 +33,9 @@ public sealed class AgentItem
     /// <summary>Gets when the current token was issued; null when no package has been downloaded yet.</summary>
     public DateTime? TokenIssuedAt { get; init; }
 
+    /// <summary>Gets why the agent cannot be deleted (it is online, or a connection names it); empty when it can.</summary>
+    public string DeleteBlockedReason { get; init; } = string.Empty;
+
     /// <summary>Gets a value indicating whether a <i>Sync now</i> was asked for and the agent has not reported it done.</summary>
     public bool SyncPending { get; init; }
 

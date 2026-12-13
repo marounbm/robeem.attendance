@@ -8,21 +8,20 @@ using robeem.Web.Models;
 
 namespace robeem.Tests.Web;
 
-/// <summary>The Agents screen: the platforms to download for, the platform a package is made for, and Sync now.</summary>
+/// <summary>The Agents screen: the platforms to download for, and the platform a package is made for.</summary>
 public sealed class AgentsWebTests
 {
     private readonly FakeAgentsApiClient _agents = new();
 
     [Fact]
-    public async Task TheList_CarriesThePlatforms_AndKnowsWhenASyncIsWaiting()
+    public async Task TheList_CarriesThePlatforms()
     {
-        _agents.Agents.Add(new AgentItem { Id = 1, Name = "Office PC", IsActive = true, Online = true, SyncPending = true });
+        _agents.Agents.Add(new AgentItem { Id = 1, Name = "Office PC", IsActive = true, Online = true });
         var controller = Controller();
 
         var model = Assert.IsType<AgentsIndexViewModel>(Assert.IsType<ViewResult>(await controller.Index(CancellationToken.None)).Model);
 
         Assert.Equal(["win-x64", "linux-x64"], model.Platforms.Select(p => p.Key));
-        Assert.True(model.AnySyncPending);
     }
 
     [Fact]
@@ -60,27 +59,28 @@ public sealed class AgentsWebTests
     }
 
     [Fact]
-    public async Task SyncNow_AsksTheApi_AndSaysThatTheAgentStartsWithinAboutAHeartbeat()
+    public async Task Delete_AsksTheApi_AndSaysThatTheAgentWasDeleted()
     {
         var controller = Controller();
 
-        Assert.IsType<RedirectToActionResult>(await controller.SyncNow(4, CancellationToken.None));
+        Assert.IsType<RedirectToActionResult>(await controller.Delete(4, "Office PC", CancellationToken.None));
 
-        Assert.Equal([4], _agents.SyncRequests);
-        Assert.Contains("within about 30 seconds", (string)controller.TempData["StatusMessage"]!, StringComparison.Ordinal);
+        Assert.Equal([4], _agents.DeleteRequests);
+        Assert.Equal("Agent 'Office PC' was deleted.", controller.TempData["StatusMessage"]);
     }
 
     [Fact]
-    public async Task ASyncTheApiRefuses_ShowsItsReason_AndAMissingAgentIsNotFound()
+    public async Task ADeleteTheApiRefuses_ShowsItsReason_AndAMissingAgentIsNotFound()
     {
-        _agents.SyncNowResult = new AgentSyncNowResult(true, "The agent is not online: it cannot hear the request.");
+        _agents.DeleteResult = new AgentDeleteResult(true, "A connection of 'Office machines' uses this agent.");
         var controller = Controller();
 
-        Assert.IsType<RedirectToActionResult>(await controller.SyncNow(4, CancellationToken.None));
-        Assert.Equal("The agent is not online: it cannot hear the request.", controller.TempData["ErrorMessage"]);
+        Assert.IsType<RedirectToActionResult>(await controller.Delete(4, "Office PC", CancellationToken.None));
+        Assert.Equal("A connection of 'Office machines' uses this agent.", controller.TempData["ErrorMessage"]);
+        Assert.False(controller.TempData.ContainsKey("StatusMessage"));
 
-        _agents.SyncNowResult = new AgentSyncNowResult(false, null);
-        Assert.IsType<NotFoundResult>(await controller.SyncNow(99, CancellationToken.None));
+        _agents.DeleteResult = new AgentDeleteResult(false, null);
+        Assert.IsType<NotFoundResult>(await controller.Delete(99, "x", CancellationToken.None));
     }
 
     private AgentsController Controller() => new(_agents)
