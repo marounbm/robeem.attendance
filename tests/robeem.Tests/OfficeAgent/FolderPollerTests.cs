@@ -183,6 +183,31 @@ public sealed class FolderPollerTests : IDisposable
         Assert.Single(_server.Files);
     }
 
+    [Theory]
+    [InlineData("robeem.attendance.folder", "")]
+    [InlineData("robeem.attendance.folder", "\\")]
+    [InlineData("robeem.attendance.folder", "/")]
+    [InlineData("robeem attendance.folder 2026", "")]
+    [InlineData("exports.v2.1", "")]
+    public async Task AFolderWhoseNameHasDotsOrSpaces_IsReadLikeAnyOther_AndItsFilesAreZippedBesideIt(string folderName, string trailingSeparator)
+    {
+        var folder = Path.Combine(_root, folderName);
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, "attendance.2026.12.13.report.csv");
+        File.WriteAllText(file, "id,time\r\n1,08:00\r\n");
+
+        await Poller().ScanAsync(Assignment(folder + trailingSeparator), CancellationToken.None);
+
+        var sent = Assert.Single(_server.Files);
+        Assert.Equal("attendance.2026.12.13.report.csv", sent.Name);
+        Assert.False(File.Exists(file));
+        var zipPath = Assert.Single(Directory.GetFiles(Path.Combine(folder, "processed")));
+        Assert.StartsWith("attendance.2026.12.13.report_", Path.GetFileName(zipPath), StringComparison.Ordinal);
+        using var zip = ZipFile.OpenRead(zipPath);
+        Assert.Equal("attendance.2026.12.13.report.csv", Assert.Single(zip.Entries).Name);
+        Assert.Equal(("Connected", string.Empty), (_state.Get(7).ConnectionState, _state.Get(7).ErrorCode));
+    }
+
     private static AgentDeviceAssignment Assignment(string folder) =>
         new() { DeviceId = 7, ExternalDeviceId = "EXPORTS-1", Name = "Exports folder", DriverKey = AgentProtocol.FolderDriver, Host = folder, TimeZoneId = "Asia/Beirut" };
 
