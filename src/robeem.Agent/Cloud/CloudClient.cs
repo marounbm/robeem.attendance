@@ -140,7 +140,7 @@ public sealed class CloudClient
         }
 
         LastProblem = response.StatusCode == HttpStatusCode.Unauthorized
-            ? "The server did not accept this agent's token. Download a new package from the Agents screen."
+            ? "The server did not accept this agent's token. Every download of a package replaces the token, so the agent must be installed from the latest package: unzip all of it, then run its installer from that folder (an installer run on its own keeps the old token). Or download a new package from the Agents screen."
             : $"The server answered {(int)response.StatusCode}.";
         return false;
     }

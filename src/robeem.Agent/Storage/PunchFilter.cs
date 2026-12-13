@@ -17,10 +17,9 @@ public static class PunchFilter
             ? known - LateWindow
             : initialLookbackDays > 0 ? now.AddDays(-initialLookbackDays) : DateTime.MinValue;
 
-        var fresh = read
+        // Every punch the machine holds is a punch, even one identical to another (same user, second and type): it is numbered, not dropped.
+        var fresh = Number(read)
             .Where(p => p.Time >= cutoff && !sent.ContainsKey(p.TransactionId))
-            .GroupBy(p => p.TransactionId)
-            .Select(g => g.First())
             .OrderBy(p => p.Time)
             .ToList();
 
@@ -36,6 +35,21 @@ public static class PunchFilter
         }
 
         return new Selection(fresh, mark, kept);
+    }
+
+    /// <summary>
+    /// Numbers the identical punches of a log in the order the machine holds them: the first keeps the id it always had, the next ones are
+    /// told apart by <see cref="DevicePunch.Occurrence"/>. A log only ever grows at its end, so the same punch is the same number at every read.
+    /// </summary>
+    private static IEnumerable<DevicePunch> Number(IReadOnlyCollection<DevicePunch> read)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var punch in read)
+        {
+            var key = (punch with { Occurrence = 1 }).TransactionId;
+            seen[key] = seen.GetValueOrDefault(key) + 1;
+            yield return punch with { Occurrence = seen[key] };
+        }
     }
 
     /// <summary>The punches to send, the new newest time and the ids to remember.</summary>

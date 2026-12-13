@@ -1,3 +1,4 @@
+using System.Globalization;
 using robeem.Agent.Drivers;
 using robeem.Agent.Storage;
 
@@ -58,15 +59,49 @@ public sealed class PunchFilterTests
     }
 
     [Fact]
-    public void TheSamePunchTwiceInOneRead_IsTakenOnce_AndTheRememberedIdsStayBounded()
+    public void TheRememberedIdsStayBounded()
     {
-        var read = new[] { Punch("1", Now.AddHours(-2)), Punch("1", Now.AddHours(-2)) };
+        var read = new[] { Punch("1", Now.AddHours(-2)) };
         var old = new Dictionary<string, DateTime> { ["ancient"] = Now.AddDays(-30) };
 
         var selection = PunchFilter.SelectNew(read, Now.AddHours(-3), old, Now, 90);
 
         Assert.Single(selection.New);
         Assert.DoesNotContain("ancient", selection.Sent.Keys);
+    }
+
+    [Fact]
+    public void IdenticalPunches_AreEachTaken_NoneIsDropped_AndEachHasAnIdOfItsOwn()
+    {
+        // Two check-ins and two check-outs, each pair with the same user, second and type (a simulator, or a quick double tap).
+        var at8 = new DateTime(2026, 12, 13, 8, 0, 0);
+        var at18 = new DateTime(2026, 12, 13, 18, 0, 0);
+        var log = new List<DevicePunch> { Punch("500001", at8, "IN"), Punch("500001", at8, "IN"), Punch("500001", at18, "OUT"), Punch("500001", at18, "OUT") };
+
+        var first = PunchFilter.SelectNew(log, null, new Dictionary<string, DateTime>(), Now, 0);
+
+        Assert.Equal(4, first.New.Count);
+        Assert.Equal(4, first.New.Select(p => p.TransactionId).Distinct().Count());
+        Assert.Equal(["500001-20261213080000-IN", "500001-20261213080000-IN#2", "500001-20261213180000-OUT", "500001-20261213180000-OUT#2"], first.New.Select(p => p.TransactionId));
+
+        // The machine gives the whole log again: nothing is taken twice.
+        Assert.Empty(PunchFilter.SelectNew(log, first.HighWater, first.Sent, Now, 0).New);
+    }
+
+    [Fact]
+    public void ARepeatedPunchThatWasCollapsedBefore_IsTakenOnTheNextRead_AndAThirdOneAloneAfterThat()
+    {
+        // Before identical punches were numbered, only the first of a pair was ever sent (its id has no number).
+        var at = Now.AddHours(-2);
+        var sentBefore = new Dictionary<string, DateTime> { [Punch("7", at, "IN").TransactionId] = at };
+        var log = new List<DevicePunch> { Punch("7", at, "IN"), Punch("7", at, "IN") };
+
+        var next = PunchFilter.SelectNew(log, at, sentBefore, Now, 90);
+        log.Add(Punch("7", at, "IN"));
+        var later = PunchFilter.SelectNew(log, next.HighWater, next.Sent, Now, 90);
+
+        Assert.Equal(["7-" + at.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + "-IN#2"], next.New.Select(p => p.TransactionId));
+        Assert.Equal(3, Assert.Single(later.New).Occurrence);
     }
 
     [Fact]

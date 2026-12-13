@@ -320,6 +320,33 @@ public sealed class AgentGatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task IdenticalPunches_AreAllStoredAsRawTransactions_NoneIsDroppedAtIngestion()
+    {
+        var agent = (await AuthenticateAsync(MainToken))!;
+        var batch = new AgentPunchBatch
+        {
+            DeviceId = _frontDoorId,
+            ExtractedAt = DateTimeOffset.UtcNow,
+            Punches =
+            [
+                new AgentPunch { TransactionId = "7-20261213080000-IN", EmployeeId = "7", Timestamp = "2026-12-13T08:00:00", Type = "IN" },
+                new AgentPunch { TransactionId = "7-20261213080000-IN#2", EmployeeId = "7", Timestamp = "2026-12-13T08:00:00", Type = "IN" },
+                new AgentPunch { TransactionId = "7-20261213180000-OUT", EmployeeId = "7", Timestamp = "2026-12-13T18:00:00", Type = "OUT" },
+                new AgentPunch { TransactionId = "7-20261213180000-OUT#2", EmployeeId = "7", Timestamp = "2026-12-13T18:00:00", Type = "OUT" },
+            ],
+        };
+
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal(4, (await Gateway(db).ReceivePunchesAsync(agent, batch, null, CancellationToken.None)).Result!.RecordsIngested);
+        }
+
+        using var check = _database.CreateContext(TestDatabase.TenantA);
+        Assert.Equal(4, check.RawAttendanceTransactions.Count());
+        Assert.Equal(4, check.RawAttendanceTransactions.Select(r => r.ExternalTransactionId).Distinct().Count());
+    }
+
+    [Fact]
     public async Task TheTotalGrowsWithEveryExtraction_AndTheLastCountIsTheLastOnes()
     {
         var agent = (await AuthenticateAsync(MainToken))!;

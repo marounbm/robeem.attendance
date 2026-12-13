@@ -261,6 +261,26 @@ public sealed class AgentFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoCheckInsAndTwoCheckOuts_WithTheSameTimes_AllReachTheServer_AndAreNotSentAgain()
+    {
+        // What a simulator does: the same user, second and type, twice.
+        var in8 = new DateTime(2026, 12, 13, 8, 0, 0);
+        var out18 = new DateTime(2026, 12, 13, 18, 0, 0);
+        _machine.Punches.AddRange([new DevicePunch("500001", in8, "IN"), new DevicePunch("500001", in8, "IN"), new DevicePunch("500001", out18, "OUT"), new DevicePunch("500001", out18, "OUT")]);
+
+        await PollAsync();
+        Assert.True(await Sender().DrainAsync(CancellationToken.None));
+        await PollAsync();
+        Assert.True(await Sender().DrainAsync(CancellationToken.None));
+
+        var sent = _server.Punches.SelectMany(b => b.Punches).ToList();
+        Assert.Equal(4, sent.Count);
+        Assert.Equal(4, sent.Select(p => p.TransactionId).Distinct().Count());
+        Assert.Equal(4, _state.Get(1).TotalExtracted);
+        Assert.Equal(4, _state.Get(1).TotalDelivered);
+    }
+
+    [Fact]
     public async Task AConnectionAttempt_SaysThatItWorked_HowLongItTook_AndWhatTheServerNamed()
     {
         _server.Config = new AgentConfigResponse { Devices = [Assignment(1, "Front door"), Assignment(2, "Back door")] };
@@ -308,6 +328,7 @@ public sealed class AgentFlowTests : IDisposable
 
         Assert.False(attempt.Succeeded);
         Assert.Contains("did not accept this agent's token", attempt.Problem, StringComparison.Ordinal);
+        Assert.Contains("installed from the latest package", attempt.Problem, StringComparison.Ordinal);
     }
 
     [Fact]

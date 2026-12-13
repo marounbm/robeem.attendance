@@ -52,16 +52,11 @@
                         <th scope="col">Integration</th>
                         <th scope="col">Connection</th>
                         <th scope="col">Type</th>
-                        <th scope="col">Model</th>
                         <th scope="col">Sends</th>
-                        <th scope="col">Time zone</th>
-                        <th scope="col">Software</th>
-                        <th scope="col">SDK</th>
                         <th scope="col" class="text-end">Mappings</th>
                         <th scope="col">Read by</th>
                         <th scope="col">Machine</th>
                         <th scope="col">Last extraction</th>
-                        <th scope="col" class="text-end" title="Punches taken from the machine by the last extraction, and in all">Punches (last / total)</th>
                         <th scope="col"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
@@ -74,11 +69,7 @@
                             <td><a asp-controller="Connections" asp-action="Index" asp-route-integrationId="@device.IntegrationId" title="The connections of this integration">@device.IntegrationName</a></td>
                             <td>@(device.ConnectionName.Length == 0 ? "—" : device.ConnectionName)@(device.ConnectionId is null ? string.Empty : " ")@if (device.ConnectionId is null && device.ConnectionName.Length > 0) { <span class="text-muted small">(default)</span> }</td>
                             <td>@(device.DeviceType.Length == 0 ? "—" : device.DeviceType)</td>
-                            <td>@(device.Model.Length == 0 ? "—" : device.Model)</td>
                             <td class="text-nowrap">@(device.PunchTypes switch { "InOutAndBreak" => "In, out and break", "None" => "No types", _ => "In and out" })</td>
-                            <td class="text-nowrap"><code>@device.TimeZoneId</code></td>
-                            <td>@(device.SoftwareVersion.Length == 0 ? "—" : device.SoftwareVersion)</td>
-                            <td>@(device.SdkVersion.Length == 0 ? "—" : device.SdkVersion)</td>
                             <td class="text-end">@device.MappingCount</td>
                             <td class="text-nowrap">
                                 @if (device.AgentName.Length > 0)
@@ -114,7 +105,6 @@
                                 }
                             </td>
                             <td class="text-nowrap">@(device.LastExtractionAt is null ? "never" : DisplayFormats.DateTimeSeconds(device.LastExtractionAt))</td>
-                            <td class="text-end text-nowrap">@(device.LastExtractionAt is null ? "—" : $"{device.LastExtractionCount:N0} / {device.TotalExtractedCount:N0}")</td>
                             <td class="text-end">
                                 <a class="btn btn-sm btn-outline-secondary" asp-action="Edit" asp-route-integrationId="@device.IntegrationId" asp-route-id="@device.Id">Edit</a>
                             </td>

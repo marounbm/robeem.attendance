@@ -151,6 +151,13 @@ The agent's status page, `http://127.0.0.1:5199/`, has two more things for the p
 Both, like Sync now, answer only the page itself: a request not addressed to `127.0.0.1`/`localhost`, or that a browser says came from
 another site, is refused (403).
 
+**"The server did not accept this agent's token"** (Connect now, or the status page): the server answers, but the token the installed agent
+holds is not the current one. **Every download of a package replaces the agent's token** (the earlier one stops working at once), and the
+installer takes the new token from the `agent.bin` that lies **beside the `.msi`**. If the `.msi` is run without it (for example by
+double-clicking it inside the zip, which opens only that one file), it installs without error and **keeps the token already installed**.
+Fix: unzip the whole latest package into a folder and run the `.msi` from that folder; if unsure which package is the latest, download
+again, unzip all of it, and install that one (the Agents screen's *Package issued* is when the current token was made).
+
 ## Deleting an agent
 
 **Agents → More → Delete** removes an agent nothing uses (`DELETE api/attendance/agents/{id}`). It is refused, with the reason, when:
@@ -167,7 +174,7 @@ The button is disabled, with the reason as its tooltip, while either holds. Dele
 | Where | What |
 |---|---|
 | **Agents** (cloud) | Online / Offline / not installed yet, last seen, **next extraction**, the computer, platform and version, how many devices, when its package was issued, and **Download agent** |
-| **Devices** (cloud) | *Read by* (agent and address), *Machine* (Connected, Unreachable with the reason, not reported), *Last extraction*, *Punches (last / total)* |
+| **Devices** (cloud) | *Read by* (agent and address), *Machine* (Connected, Unreachable with the reason, not reported), *Last extraction* (the punch counts, time zone, model, software and SDK are on the device's own page, not in the grid) |
 | `http://127.0.0.1:5199/` (office) | Server reachable, next extraction, the **Sync now** button and its last result, punches waiting to be sent, and per machine: connection, last and next extraction, taken (last / total), delivered, waiting, firmware. `/status.json` is the same as data |
 | `http://127.0.0.1:5199/waiting` (office) | The punches waiting to be sent, a page at a time (10 to 200), in the order they will go: machine, user id, time, type, when taken. Linked from the waiting counts on the status page (`?device=` for one machine). Read only |
 
