@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -65,6 +66,29 @@ public sealed class AgentHostTests : IDisposable
     }
 
     [Fact]
+    public async Task TheStatusPage_NamesItsInstanceItsKeyAndItsPort_AndTheDefaultAgentSaysItIsNotAnInstance()
+    {
+        await using var instance = await StartStatusPageAsync("http://127.0.0.1:1", o => (o.Instance, o.AgentKey, o.StatusPort, o.Name) = ("bbb222", "bbb222", 5200, "Floor 2"));
+        using var client = instance.GetTestClient();
+
+        var page = await client.GetStringAsync("/");
+        var json = JsonNode.Parse(await client.GetStringAsync("/status.json"))!;
+
+        Assert.Contains("Floor 2 &middot; additional agent bbb222 &middot; status page port 5200", page, StringComparison.Ordinal);
+        Assert.Equal("bbb222", (string?)json["instance"]);
+        Assert.Equal("bbb222", (string?)json["agentKey"]);
+        Assert.Equal(5200, (int?)json["statusPort"]);
+        Assert.DoesNotContain("rbm_x_y", page, StringComparison.Ordinal);
+
+        await using var main = await StartStatusPageAsync("http://127.0.0.1:1", o => (o.AgentKey, o.StatusPort, o.Name) = ("aaa111", 5199, "Main"));
+        using var mainClient = main.GetTestClient();
+        var mainPage = await mainClient.GetStringAsync("/");
+
+        Assert.Contains("Main &middot; agent aaa111 &middot; status page port 5199", mainPage, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, (string?)JsonNode.Parse(await mainClient.GetStringAsync("/status.json"))!["instance"]);
+    }
+
+    [Fact]
     public void EveryWorkerOfTheAgent_CanBeBuiltByTheHost()
     {
         var builder = WebApplication.CreateBuilder();
@@ -88,11 +112,15 @@ public sealed class AgentHostTests : IDisposable
         Assert.Same(app.Services.GetRequiredService<HeartbeatWorker>(), app.Services.GetServices<IHostedService>().OfType<HeartbeatWorker>().Single());
     }
 
-    private async Task<WebApplication> StartStatusPageAsync(string serverUrl)
+    private async Task<WebApplication> StartStatusPageAsync(string serverUrl, Action<AgentOptions>? configure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.Configure<AgentOptions>(o => (o.BaseUrl, o.TenantId, o.Token, o.DataFolder) = (serverUrl, "demo", "rbm_x_y", _data));
+        builder.Services.Configure<AgentOptions>(o =>
+        {
+            (o.BaseUrl, o.TenantId, o.Token, o.DataFolder) = (serverUrl, "demo", "rbm_x_y", _data);
+            configure?.Invoke(o);
+        });
         builder.Services.AddRobeemAgent(_data);
         var app = builder.Build();
         app.MapStatus();

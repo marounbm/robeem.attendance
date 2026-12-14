@@ -79,6 +79,9 @@ public static class StatusEndpoints
         LastConnection = runtime.LastConnectAttempt,
         LogFolder = LogFiles.Folder(options.ResolveDataFolder()),
         Agent = options.Name.Length > 0 ? options.Name : options.AgentKey,
+        AgentKey = options.AgentKey,
+        Instance = options.Instance,
+        StatusPort = options.StatusPort,
         Tenant = options.TenantId,
         Server = options.BaseUrl,
         Version = typeof(StatusEndpoints).Assembly.GetName().Version?.ToString(3) ?? string.Empty,
@@ -121,7 +124,9 @@ public static class StatusEndpoints
 
         var page = StartPage("robeem agent", refresh: true);
         page.Append("<h1>robeem attendance agent</h1><p class=\"muted\">")
-            .Append(E(status.Agent)).Append(" &middot; tenant ").Append(E(status.Tenant)).Append(" &middot; version ").Append(E(status.Version))
+            .Append(E(status.Agent)).Append(" &middot; ").Append(status.Instance.Length > 0 ? "additional agent " : "agent ").Append(E(status.AgentKey))
+            .Append(" &middot; status page port ").Append(status.StatusPort.ToString(CultureInfo.InvariantCulture))
+            .Append(" &middot; tenant ").Append(E(status.Tenant)).Append(" &middot; version ").Append(E(status.Version))
             .Append(" &middot; started ").Append(At(status.StartedAt)).Append("</p>");
         page.Append("<p><a href=\"/logs\">View the log files</a> <span class=\"muted\">(").Append(E(status.LogFolder)).Append(")</span></p>");
         page.Append("<p>Server ").Append(E(status.Server)).Append(": ")

@@ -158,6 +158,44 @@ double-clicking it inside the zip, which opens only that one file), it installs 
 Fix: unzip the whole latest package into a folder and run the `.msi` from that folder; if unsure which package is the latest, download
 again, unzip all of it, and install that one (the Agents screen's *Package issued* is when the current token was made).
 
+## Several agents on one Windows computer
+
+One agent can already read **every** machine and folder assigned to it, on any floor, for one tenant. Run more than one only to keep things
+apart (a floor, a kind of machine, a risk): each agent has its own token, queue, log files and status page, and one stopping does not stop
+the others. Each is a separate agent made on the Agents screen, with its own package.
+
+| | The first agent (the installer's) | Another agent on the same computer (an *instance*) |
+|---|---|---|
+| Windows service | `RobeemAgent` | `RobeemAgent-{agent key}` (the key is 12 characters, shown on the Agents screen) |
+| Program | `C:\Program Files\robeem Agent\robeem.Agent.exe` | **the same file**, started with `--instance {agent key}` |
+| Sealed configuration | beside the program | `%ProgramData%\robeem Agent\instances\{agent key}\agent.bin` |
+| Queue, state, logs | `%ProgramData%\robeem Agent` | `%ProgramData%\robeem Agent\instances\{agent key}` |
+| Status page | `http://127.0.0.1:5199/` | the next free port from `5200` (`5200`, `5201`, ...), chosen when it is added and kept |
+
+**To add one.** Download the second agent's package (*Agents → Download agent*), unzip **all of it** into its own folder, then either:
+
+- run its `.msi` from that folder, as for the first agent (the installer sees that the package is of another agent than the one installed and
+  makes an instance instead of replacing the first agent; **this is a change from before, when it replaced the first agent**), or
+- from an administrator prompt: `"C:\Program Files\robeem Agent\robeem.Agent.exe" --add-instance "D:\path\to\the\unzipped\package"`. It prints
+  the service made and the address of its status page. This needs no installer and is the way to try it first.
+
+A package of the **same** agent as the first replaces the first (a new token, as always). A package of an instance's agent replaces that
+instance's configuration and keeps its port; it is restarted.
+
+**To see and remove them** (administrator prompt, same program): `robeem.Agent.exe --list-instances` lists the additional agents (key, name,
+status page, whether the service exists); `robeem.Agent.exe --remove-instance {agent key}` stops and deletes that service and its
+`agent.bin`, and keeps its queue and logs in its folder (as uninstalling does for the first agent). The first agent and the others are untouched.
+Uninstalling from *Settings → Apps* removes every instance's service and `agent.bin`.
+
+**Upgrading the program** (a newer MSI) stops the additional agents before the files are replaced and starts them again afterwards.
+
+**Offline.** An agent keeps working when the link to robeem is down: punches wait in its queue on disk and go out when the link is back (a
+punch leaves the queue only when the server confirmed it). The installer is self-contained, so an offline computer can be installed from a copy
+of the package on a USB drive; the agent sends what it holds when it can reach the server.
+
+**Not for Linux and macOS** (`install.sh`, the systemd unit and the launchd plist stay one agent per computer). The Agents screen does not show an
+instance's status page port; open it on that computer.
+
 ## Deleting an agent
 
 **Agents → More → Delete** removes an agent nothing uses (`DELETE api/attendance/agents/{id}`). It is refused, with the reason, when:
@@ -225,6 +263,14 @@ The name is the device's id as set up in robeem.
 - **Verified against the ZKTeco simulator only** (`ZkSimulatorTests`, opt in). The framing and checksum follow pyzk and node-zklib, and the
   communication-key proof follows pyzk, but a real machine's firmware may differ. A machine with a communication key, a record format
   other than 40 bytes, or a log larger than one packet is untested. Try one real machine before relying on it.
+- **Several agents on one computer: not installed on a real computer yet.** The instance logic (names, folders, ports, the add / replace /
+  remove / list verbs, what the installer decides for a package) is tested against a fake service manager, and the MSI builds, but creating a
+  real Windows service (`sc.exe`) and the ordering of the installer's stop, import and start steps during an upgrade can only be proven on a
+  computer where you are an administrator. Check, in order: upgrade a computer that has the first agent; add a second agent with
+  `--add-instance`, then with its `.msi`; `sc query` shows both services and `:5199` and `:5200` answer; unplug the network, punch on a
+  machine of each agent, reconnect, and both deliver; `--list-instances`, `--remove-instance`; uninstall removes every service. One thing to
+  watch: running the same `.msi` again on a computer that already has it may open Windows Installer's maintenance mode instead of importing the
+  package; if so use `--add-instance`.
 - **Installing on the other systems is not verified.** The Windows 32-bit MSI, the Linux archives (`install.sh`, the systemd unit) and the
   macOS archives (`install.sh`, the launchd plist) are built by `publish-agent.ps1` and the packages are tested (contents, modes, the
   sealed configuration), but they have not been installed on a real computer of that kind. The installers need one try each; the macOS
