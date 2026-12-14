@@ -7,6 +7,9 @@
     this computer and restricted to the system and administrators (ConfigImport). The agent's queue in %ProgramData%\robeem Agent is kept
     when the agent is uninstalled.
 
+    Several agents on one computer: the service above is the default agent. Another agent's package run through this same installer becomes an
+    additional instance (see the custom actions below and AGENT_SETUP.md).
+
     One source, two builds: AgentPlatform is x64 or x86 (see the wixproj), which decides the Program Files folder and the upgrade code.
   -->
   <Package Name="robeem Attendance Agent ($(AgentPlatform))"
@@ -19,7 +22,9 @@
 
     <SummaryInformation Description="Reads attendance machines on this network and sends their punches to robeem." />
 
+    <!-- Schedule: the old version is removed inside the transaction, after InstallInitialize, so that StopAgentInstances (below) can run before its files go. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of the robeem Attendance Agent is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -69,8 +74,48 @@
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />
+
+    <!--
+      Additional agents on this computer ("instances": the same program started with the instance option, one service each, see AGENT_SETUP.md).
+      ImportAgentConfig makes a new one when the package is of another agent than the installed one. The services hold robeem.Agent.exe open,
+      so they are stopped before the program is replaced and started again once the default service is running; uninstalling removes them
+      (their services and their sealed configuration; their queues are kept, like the default agent's).
+
+      INSTANCESFOLDER is set only when instances already exist. It guards StopAgentInstances, which runs the *installed* program: a program
+      from before instances existed would not know the verb and would start as an agent. Start and remove need no such guard (the new
+      program is in place, or the uninstalling one has the verb). Failures are ignored: a service that cannot be stopped or started is the
+      administrator's to look at (robeem.Agent.exe, list-instances verb), and must not undo an install of the default agent.
+    -->
+    <Property Id="INSTANCESFOLDER" Secure="yes">
+      <DirectorySearch Id="FindInstancesFolder" Path="[%ProgramData]\robeem Agent\instances" AssignToProperty="yes" />
+    </Property>
+
+    <CustomAction Id="StopAgentInstances"
+                  FileRef="AgentExe"
+                  ExeCommand="--stop-instances"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <CustomAction Id="StartAgentInstances"
+                  FileRef="AgentExe"
+                  ExeCommand="--start-instances"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <CustomAction Id="RemoveAgentInstances"
+                  FileRef="AgentExe"
+                  ExeCommand="--remove-instances"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
     <InstallExecuteSequence>
+      <Custom Action="StopAgentInstances" Before="RemoveExistingProducts" Condition="INSTANCESFOLDER AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="ImportAgentConfig" After="InstallFiles" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="StartAgentInstances" After="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+
+      <!-- Not while an upgrade removes the old version: the instances stay and the new version starts them. -->
+      <Custom Action="RemoveAgentInstances" Before="StopServices" Condition="INSTANCESFOLDER AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

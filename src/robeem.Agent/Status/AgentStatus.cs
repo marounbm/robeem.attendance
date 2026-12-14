@@ -8,6 +8,15 @@ public sealed class AgentStatus
 {
     public string Agent { get; init; } = string.Empty;
 
+    /// <summary>Gets the agent's key, which tells agents of one computer apart.</summary>
+    public string AgentKey { get; init; } = string.Empty;
+
+    /// <summary>Gets the key of the additional instance this is; empty for the default agent.</summary>
+    public string Instance { get; init; } = string.Empty;
+
+    /// <summary>Gets the port this status page is served on.</summary>
+    public int StatusPort { get; init; }
+
     public string Tenant { get; init; } = string.Empty;
 
     public string Server { get; init; } = string.Empty;

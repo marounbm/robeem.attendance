@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Extensions.Configuration;
+using robeem.Agent.Instances;
 using robeem.Contracts.Attendance.Agent;
 
 namespace robeem.Agent;
@@ -12,6 +13,10 @@ namespace robeem.Agent;
 /// the copy is sealed to this computer (Windows) and readable only by the system and administrators (Windows) or its owner (Linux and macOS).
 /// The command line carries a path and never the token.
 /// </summary>
+/// <remarks>
+/// On Windows a package of <i>another</i> agent than the one installed here becomes an additional instance (its own service, folder and status
+/// port, see <see cref="InstanceInstaller"/>) instead of replacing the first agent's configuration. A package of the same agent replaces it.
+/// </remarks>
 public static class ConfigImport
 {
     public const string Verb = "--import-config-beside";
@@ -22,11 +27,17 @@ public static class ConfigImport
     public const string LegacyFileName = "agent.json";
 
     /// <summary>
-    /// Imports <c>agent.bin</c> from the folder of <paramref name="installerPath"/> into <paramref name="installFolder"/>; the exit code.
+    /// Imports <c>agent.bin</c> from the folder of <paramref name="installerPath"/> into <paramref name="installFolder"/>, or, for another agent's
+    /// package on a computer that already has an agent, as an additional instance; the exit code.
     /// <paramref name="restrictAccess"/> is false only in tests, which cannot read back a file that is closed to everyone but the system.
     /// </summary>
+    /// <param name="installerPath">The installer; the package's <c>agent.bin</c> lies beside it.</param>
+    /// <param name="installFolder">Where the program, and the default agent's configuration, are.</param>
+    /// <param name="error">Where a failure is said. Never the token.</param>
+    /// <param name="restrictAccess">False only in tests.</param>
+    /// <param name="instances">Null: there is one agent per computer (Linux, macOS), and a package always replaces it.</param>
     /// <returns>0 when a usable configuration is installed, 1 otherwise.</returns>
-    public static int Run(string installerPath, string installFolder, TextWriter error, bool restrictAccess = true)
+    public static int Run(string installerPath, string installFolder, TextWriter error, bool restrictAccess = true, InstanceInstaller? instances = null)
     {
         var target = Path.Combine(installFolder, FileName);
         var legacy = Path.Combine(installFolder, LegacyFileName);
@@ -67,6 +78,11 @@ public static class ConfigImport
             return 1;
         }
 
+        if (instances is not null && IsAnotherAgentThanTheInstalled(json, target, legacy))
+        {
+            return AddInstance(json, source, instances, error);
+        }
+
         Directory.CreateDirectory(installFolder);
         Write(target, AgentConfigFile.Seal(json, toThisComputer: restrictAccess), restrictAccess);
 
@@ -94,7 +110,19 @@ public static class ConfigImport
         }
     }
 
-    private static void Write(string target, byte[] bytes, bool restrictAccess)
+    /// <summary>
+    /// Whether <paramref name="json"/> is the configuration of another agent than the default one installed in this folder. When nothing is
+    /// installed, or the installed configuration or the package names no key to compare, it is not: the package becomes the default agent, as before.
+    /// </summary>
+    public static bool IsAnotherAgentThanTheInstalled(byte[] json, string installedBin, string installedLegacy)
+    {
+        var packageKey = AgentInstances.KeyOf(json);
+        var installedKey = InstalledKey(installedBin, installedLegacy);
+        return packageKey is not null && installedKey is not null && !string.Equals(packageKey, installedKey, StringComparison.Ordinal);
+    }
+
+    // Written for the instance installer too: the same restrictions on who can read a token.
+    internal static void Write(string target, byte[] bytes, bool restrictAccess)
     {
         if (!restrictAccess)
         {
@@ -107,6 +135,45 @@ public static class ConfigImport
         else
         {
             WritePrivate(target, bytes);
+        }
+    }
+
+    private static int AddInstance(byte[] json, string source, InstanceInstaller instances, TextWriter error)
+    {
+        if (!AgentInstances.IsValidKey(AgentInstances.KeyOf(json)))
+        {
+            error.WriteLine($"{source} cannot be added as another agent: its agent key is not 1 to {AgentInstances.MaxKeyLength} lower-case letters and digits.");
+            return 1;
+        }
+
+        try
+        {
+            // The installer starts every instance at its end, after the program is in place; one run by hand starts it itself.
+            instances.AddOrReplace(json, start: false);
+            return 0;
+        }
+        catch (Exception ex) when (ex is ServiceRegistrarException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            error.WriteLine($"The agent in {source} could not be added next to the one installed: {ex.Message}");
+            return 1;
+        }
+    }
+
+    // The agent key of the default agent's configuration; null when none is installed or its key cannot be read.
+    private static string? InstalledKey(string installedBin, string installedLegacy)
+    {
+        try
+        {
+            if (File.Exists(installedBin))
+            {
+                return AgentInstances.KeyOf(AgentConfigFile.ReadJson(installedBin));
+            }
+
+            return File.Exists(installedLegacy) ? AgentInstances.KeyOf(File.ReadAllBytes(installedLegacy)) : null;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

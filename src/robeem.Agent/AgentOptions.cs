@@ -14,6 +14,9 @@ public sealed class AgentOptions
 
     public string AgentKey { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the key of the additional instance this process runs (<c>--instance</c>); empty for the default agent, the one the installer made.</summary>
+    public string Instance { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the agent's token. Never logged.</summary>
     public string Token { get; set; } = string.Empty;
 

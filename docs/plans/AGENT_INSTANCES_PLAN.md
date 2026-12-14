@@ -1,6 +1,6 @@
 # Plan: several agents on one PC (instances)
 
-**Status: approved on 2026-12-13, not started.** To execute it: open the repository, tell Claude *"execute AGENT_INSTANCES_PLAN.md"*, and
+**Status: approved on 2026-12-13, implemented on 2026-12-14 except the *Verification* steps 2 to 5, which need a PC where you are an administrator.** The code is in `src/robeem.Agent/Instances`, the notes in `CLAUDE.md` and `AGENT_SETUP.md`. Original instruction: open the repository, tell Claude *"execute AGENT_INSTANCES_PLAN.md"*, and
 review the result on a PC where you can install the MSI with administrator rights (see *Verification*).
 
 ## Context
