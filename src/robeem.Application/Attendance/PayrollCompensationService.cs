@@ -483,9 +483,11 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
                     decision = CompensationDecisionKind.PaidLeave;
                 }
 
-                var leaveType = decision == CompensationDecisionKind.UnpaidLeave ? nameof(LeaveType.Unpaid)
-                    : sick ? CompensationCalculator.SickLeaveType
-                    : item.LeaveType ?? nameof(LeaveType.Annual);
+                var leaveType = decision == CompensationDecisionKind.UnpaidLeave
+                    ? nameof(LeaveType.Unpaid)
+                    : sick
+                        ? CompensationCalculator.SickLeaveType
+                        : item.LeaveType ?? nameof(LeaveType.Annual);
                 if (decision == CompensationDecisionKind.PaidLeave && !CompensationDecisionRequest.PaidLeaveTypes.Contains(leaveType, StringComparer.Ordinal))
                 {
                     errors[key] = $"Paid leave can be {string.Join(", ", CompensationDecisionRequest.PaidLeaveTypes)}.";
@@ -582,9 +584,11 @@ public sealed class PayrollCompensationService : IPayrollCompensationService
             .Select(e =>
             {
                 var cycle = own.GetValueOrDefault(e.Id) ?? fallback;
-                var period = containing ? PayCycleCalendar.PeriodContaining(cycle, date ?? today)
-                    : latestDays.TryGetValue(e.Id, out var lastDay) ? PayCycleCalendar.PeriodContaining(cycle, lastDay)
-                    : PayCycleCalendar.LastFinished(cycle, today);
+                var period = containing
+                    ? PayCycleCalendar.PeriodContaining(cycle, date ?? today)
+                    : latestDays.TryGetValue(e.Id, out var lastDay)
+                        ? PayCycleCalendar.PeriodContaining(cycle, lastDay)
+                        : PayCycleCalendar.LastFinished(cycle, today);
                 return (Employee: e, Cycle: PayCycleCalendar.Describe(cycle), Period: period);
             })
             .GroupBy(x => x.Period);

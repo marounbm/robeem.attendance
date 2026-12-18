@@ -318,10 +318,13 @@ public sealed class AttendanceProcessingEngine : IAttendanceProcessingEngine
         && a.SourceCorrectionIds == b.SourceCorrectionIds;
 
     private static AttendanceRecordStatus RollUp(IReadOnlyList<AttendanceRecord> records) =>
-        records.Count == 0 ? AttendanceRecordStatus.Calculated
-        : records.Any(r => r.Status == AttendanceRecordStatus.Rejected) ? AttendanceRecordStatus.Rejected
-        : records.All(r => r.Status == AttendanceRecordStatus.Approved) ? AttendanceRecordStatus.Approved
-        : AttendanceRecordStatus.PendingReview;
+        records.Count == 0
+            ? AttendanceRecordStatus.Calculated
+            : records.Any(r => r.Status == AttendanceRecordStatus.Rejected)
+                ? AttendanceRecordStatus.Rejected
+                : records.All(r => r.Status == AttendanceRecordStatus.Approved)
+                    ? AttendanceRecordStatus.Approved
+                    : AttendanceRecordStatus.PendingReview;
 
     private static string SuggestedNames(DetectedException found) =>
         found.SuggestedTypes is { Count: > 0 } types ? string.Join(",", types.Select(t => t.ToString())) : string.Empty;

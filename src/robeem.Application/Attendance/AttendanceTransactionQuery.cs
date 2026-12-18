@@ -317,10 +317,13 @@ public sealed class AttendanceTransactionQuery : IAttendanceTransactionQuery
             .ToDictionaryAsync(i => i.Id, i => i.DeviceId, cancellationToken);
 
         int? DeviceOf(RawKey key) =>
-            uploadDevices.TryGetValue(key.IntegrationId, out var uploadDevice) ? uploadDevice
-            : key.DeviceId is { } known ? known
-            : key.DeviceExternalId is { } external ? devices.FirstOrDefault(d => d.IntegrationId == key.IntegrationId && d.ExternalDeviceId == external)?.Id
-            : null;
+            uploadDevices.TryGetValue(key.IntegrationId, out var uploadDevice)
+                ? uploadDevice
+                : key.DeviceId is { } known
+                    ? known
+                    : key.DeviceExternalId is { } external
+                        ? devices.FirstOrDefault(d => d.IntegrationId == key.IntegrationId && d.ExternalDeviceId == external)?.Id
+                        : null;
 
         var resolved = withId.Select(k => (Key: k, DeviceId: DeviceOf(k))).Where(x => x.DeviceId is not null).ToList();
         if (resolved.Count == 0)

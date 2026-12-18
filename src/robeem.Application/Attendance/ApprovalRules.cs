@@ -132,8 +132,11 @@ internal static class ApprovalRules
 
     /// <summary>Why a record needs review, the first that applies. The filter in the approval query says the same thing: keep the two in step.</summary>
     public static ReviewReason ReasonOf(int overtimeMinutes, int? shiftId, DateTime? checkIn, DateTime? checkOut) =>
-        overtimeMinutes > 0 ? ReviewReason.Overtime
-        : shiftId is null ? ReviewReason.UnscheduledWork
-        : checkIn is null || checkOut is null ? ReviewReason.IncompleteDay
-        : ReviewReason.Review;
+        overtimeMinutes > 0
+            ? ReviewReason.Overtime
+            : shiftId is null
+                ? ReviewReason.UnscheduledWork
+                : checkIn is null || checkOut is null
+                    ? ReviewReason.IncompleteDay
+                    : ReviewReason.Review;
 }

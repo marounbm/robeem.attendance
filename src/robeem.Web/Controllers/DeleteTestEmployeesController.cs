@@ -59,9 +59,11 @@ public sealed class DeleteTestEmployeesController : Controller
     }
 
     private static string? TooBigOrMissing(IFormFile? file) =>
-        file is null || file.Length == 0 ? "Choose the CSV file of the employees to delete: it can't be empty."
-        : file.Length > MaxBytes ? "That file is too big (at most 2 MB)."
-        : null;
+        file is null || file.Length == 0
+            ? "Choose the CSV file of the employees to delete: it can't be empty."
+            : file.Length > MaxBytes
+                ? "That file is too big (at most 2 MB)."
+                : null;
 
     private static string Describe(TestEmployeeDeleteResult result)
     {

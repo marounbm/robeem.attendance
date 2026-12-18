@@ -78,7 +78,10 @@ public static class NavigationMenu
         ]);
 
     // Devices are the machines: set one up from the vendor down, see them all, and map their employee ids. The integration is made for a device and has no screen.
-    private static readonly NavSection Settings = new("Settings", [new NavItem("Start date", "AttendanceSettings", "Index", "The date the punching started: attendance is not expected, accepted or looked for before it.", Hr),
+    private static readonly NavSection Settings = new(
+        "Settings",
+        [
+            new NavItem("Start date", "AttendanceSettings", "Index", "The date the punching started: attendance is not expected, accepted or looked for before it.", Hr),
             new NavItem("Devices", "Devices", "Index", "The punch devices of every integration, their time zones, and each device's employee-id mappings.", Integration),
             new NavItem("Agents", "Agents", "Index", "The programs installed in your offices that read the punch machines on the office network and send their punches here: make one, download it already configured for this tenant, see whether it is online.", Integration),
             new NavItem("Policies", "Policies", "Index", "Rounding, grace periods, overtime and correction rules: the tenant default and each schedule's own.", Hr),
