@@ -156,6 +156,13 @@
                                     <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions for @agent.Name">More</button>
                                     <ul class="dropdown-menu dropdown-menu-end">
                                         <li>
+                                            <form method="post" asp-action="Configuration" asp-route-id="@agent.Id"
+                                                  onsubmit="return confirm('A new configuration gives this agent a new token. The configuration installed now stops working until agent.bin is replaced with the downloaded one on the office computer and the service is restarted. Continue?');">
+                                                <button type="submit" class="dropdown-item" disabled="@(!agent.IsActive)"
+                                                        title="For an agent that is installed already: its network share sign-ins and a new token, in agent.bin.">Download configuration (agent.bin)</button>
+                                            </form>
+                                        </li>
+                                        <li>
                                             <button type="button" class="dropdown-item" data-bs-toggle="collapse" data-bs-target="#rename-@agent.Id">Rename</button>
                                         </li>
                                         <li>
@@ -209,6 +216,13 @@
             The folder must be a <b>local path</b>, or a share the computer's system account can read and write: a mapped drive letter (<code>Z:</code>) does
             not exist for the agent's service. The agent's own page on that computer, <code>http://127.0.0.1:5199/</code>, shows the folder, the files waiting
             and a <b>Sync now</b> button.
+        </p>
+        <p class="mt-2 mb-0 text-muted">
+            A folder on a <b>network share</b> (<code>\\server\share\folder</code>) that needs a user name and password: name the secret that holds them in the
+            folder's connection (<i>Secret reference</i>). The server keeps that secret as JSON, <code>{"userName": "DOMAIN\user", "password": "…"}</code>,
+            never in a table. The sign-in is put into the agent's sealed <code>agent.bin</code>; it is never typed or edited on the office computer. After
+            it changes, use <b>More &rarr; Download configuration (agent.bin)</b>, replace the installed <code>agent.bin</code> with the downloaded file and
+            restart the service, or install again from a new package.
         </p>
     </div>
 </div>

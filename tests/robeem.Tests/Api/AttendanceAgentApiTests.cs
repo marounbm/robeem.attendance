@@ -29,6 +29,7 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "robeem-agent-api-" + Guid.NewGuid().ToString("N"));
     private readonly FakeGateway _gateway = new();
     private readonly FakeAgentService _agents = new();
+    private readonly FakeShares _shares = new();
     private readonly TestApi _api;
 
     public AttendanceAgentApiTests()
@@ -42,6 +43,7 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
             services.AddSingleton<ITenantRegistry>(new FakeRegistry());
             services.AddSingleton<ITenantScopeFactory>(new FakeScopes(_gateway));
             services.AddSingleton<IAttendanceAgentService>(_agents);
+            services.AddSingleton<IAgentShareCredentialResolver>(_shares);
             services.AddSingleton<ITenantContext>(new FakeTenantContext("demo"));
             services.AddSingleton(Options.Create(new AgentPackageOptions { PackagesFolder = _folder, PublicApiBaseUrl = "https://attendance.example.com/" }));
             services.AddSingleton<AgentPackageBuilder>();
@@ -133,6 +135,8 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
     {
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Get, "api/attendance/agents", TestApi.As(1, role))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", TestApi.As(1, role))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/configuration", TestApi.As(1, role))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/configuration", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Post, "api/attendance/agents/1/sync-now", TestApi.As(1, role))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Get, "api/attendance/agents/platforms", TestApi.As(1, role))).StatusCode);
@@ -263,6 +267,72 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await _api.Send(HttpMethod.Delete, "api/attendance/agents/1", TestApi.As(1, role))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _api.Send(HttpMethod.Delete, "api/attendance/agents/1", null)).StatusCode);
         Assert.Equal(0, _agents.Deleted);
+    }
+
+    [Fact]
+    public async Task APackage_CarriesTheShareSignIns_InsideTheSealedConfigurationOnly()
+    {
+        _shares.Answer = new([new AgentShareSecret("ZK-FLD-01", "DOMAIN\\svc", "s3cret-password")]);
+
+        var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/package", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var zip = new ZipArchive(await response.Content.ReadAsStreamAsync());
+        var sealedConfig = ReadBytes(zip, "agent.bin");
+        Assert.DoesNotContain("s3cret-password", global::System.Text.Encoding.UTF8.GetString(sealedConfig), StringComparison.Ordinal);
+        using var config = JsonDocument.Parse(AgentConfigProtection.Unprotect(sealedConfig));
+        var share = config.RootElement.GetProperty("Shares").GetProperty("ZK-FLD-01");
+        Assert.Equal(("DOMAIN\\svc", "s3cret-password"), (share.GetProperty("UserName").GetString(), share.GetProperty("Password").GetString()));
+    }
+
+    [Fact]
+    public async Task TheConfigurationAlone_IsTheSealedAgentBin_WithTheShareSignInsAndANewToken()
+    {
+        _shares.Answer = new([new AgentShareSecret("ZK-FLD-01", "DOMAIN\\svc", "s3cret-password")]);
+
+        var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/configuration", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("agent.bin", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal(1, _agents.TokensIssued);
+        var sealedConfig = await response.Content.ReadAsByteArrayAsync();
+        Assert.True(AgentConfigProtection.IsPackageFormat(sealedConfig));
+        Assert.DoesNotContain("s3cret-password", global::System.Text.Encoding.UTF8.GetString(sealedConfig), StringComparison.Ordinal);
+        using var config = JsonDocument.Parse(AgentConfigProtection.Unprotect(sealedConfig));
+        Assert.Equal("rbm_key1_issued-token", config.RootElement.GetProperty("Agent").GetProperty("Token").GetString());
+        Assert.Equal("s3cret-password", config.RootElement.GetProperty("Shares").GetProperty("ZK-FLD-01").GetProperty("Password").GetString());
+    }
+
+    [Fact]
+    public async Task AConfigurationWithNoShareSignIns_HasNoSharesSection()
+    {
+        var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/1/configuration", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        using var config = JsonDocument.Parse(AgentConfigProtection.Unprotect(await response.Content.ReadAsByteArrayAsync()));
+        Assert.False(config.RootElement.TryGetProperty("Shares", out _));
+    }
+
+    [Theory]
+    [InlineData("api/attendance/agents/1/package")]
+    [InlineData("api/attendance/agents/1/configuration")]
+    public async Task ASignInThatCannotBeMade_Is409WithTheReason_AndTheAgentsTokenIsLeftAlone(string url)
+    {
+        _shares.Answer = new([], "The secret 'hr-share' of the folder 'HR exports' is not configured on the server. Nothing was changed.");
+
+        var response = await _api.Send(HttpMethod.Post, url, TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("hr-share", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(0, _agents.TokensIssued);
+    }
+
+    [Fact]
+    public async Task AConfigurationForAMissingAgent_Is404_AndNoTokenIsIssued()
+    {
+        var response = await _api.Send(HttpMethod.Post, "api/attendance/agents/99/configuration", TestApi.As(1, AttendanceRoles.IntegrationAdministrator));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(0, _agents.TokensIssued);
     }
 
     [Fact]
@@ -428,6 +498,14 @@ public sealed class AttendanceAgentApiTests : IAsyncDisposable
                 _ => new AgentPunchReceipt(Outcome),
             });
         }
+    }
+
+    // Answers as told: the share sign-ins an agent's configuration carries, or the reason it cannot be made.
+    private sealed class FakeShares : IAgentShareCredentialResolver
+    {
+        public AgentShareResolution Answer { get; set; } = new([]);
+
+        public Task<AgentShareResolution> ResolveAsync(string agentKey, CancellationToken cancellationToken) => Task.FromResult(Answer);
     }
 
     private sealed class FakeAgentService : IAttendanceAgentService

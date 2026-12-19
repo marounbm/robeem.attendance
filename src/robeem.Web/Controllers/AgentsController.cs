@@ -75,6 +75,27 @@ public sealed class AgentsController : Controller
         return File(content, package.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "application/zip" : "application/gzip", package.FileName);
     }
 
+    /// <summary>
+    /// Makes the configuration file alone (<c>agent.bin</c>) for an agent that is installed already: replace the installed file with it and
+    /// restart the service. The agent gets a new token, so the configuration installed before stops working.
+    /// </summary>
+    [HttpPost]
+    public async Task<IActionResult> Configuration(int id, CancellationToken cancellationToken)
+    {
+        if (await _agents.DownloadConfigurationAsync(id, cancellationToken) is not { } configuration)
+        {
+            return NotFound();
+        }
+
+        if (configuration is not { Content: { } content })
+        {
+            TempData["ErrorMessage"] = configuration.Problem;
+            return RedirectToAction(nameof(Index));
+        }
+
+        return File(content, "application/octet-stream", configuration.FileName);
+    }
+
     private static ApiSaveResult Invalid() => ApiSaveResult.Invalid(new Dictionary<string, string> { [string.Empty] = "Give the agent a name." });
 
     private IActionResult Done(ApiSaveResult result, string success)

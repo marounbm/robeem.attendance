@@ -3,6 +3,7 @@ using robeem.Agent;
 using robeem.Agent.Instances;
 using robeem.Agent.Logging;
 using robeem.Agent.Status;
+using robeem.Agent.Sync;
 
 var command = AgentCommandLine.Parse(args);
 switch (command.Kind)
@@ -55,18 +56,22 @@ if (instance is not null)
 }
 
 // agent.bin is made by the server for this tenant and agent (the package) and sealed; the installer keeps its own copy. An
-// agent.json of an earlier package is still read when there is no agent.bin. devices.local.json holds what must never leave this
-// computer, such as a machine's communication key: { "Devices": { "<device id>": { "CommKey": 1234 } } }.
+// agent.json of an earlier package is still read when there is no agent.bin. devices.local.json holds a machine's communication key:
+// { "Devices": { "<device id>": { "CommKey": 1234 } } }. The sign-ins to network shares are only ever read from agent.bin: the platform
+// puts them there, and changing one means downloading a new configuration and replacing the file.
 var startupProblems = new List<string>();
+var shareCredentials = ShareCredentialSet.Empty;
 builder.Configuration.AddJsonFile(Path.Combine(configFolder, ConfigImport.LegacyFileName), optional: true, reloadOnChange: false);
 var sealedConfig = Path.Combine(configFolder, ConfigImport.FileName);
 if (File.Exists(sealedConfig))
 {
     try
     {
-        builder.Configuration.AddJsonStream(new MemoryStream(AgentConfigFile.ReadJson(sealedConfig)));
+        var sealedJson = AgentConfigFile.ReadJson(sealedConfig);
+        builder.Configuration.AddJsonStream(new MemoryStream(sealedJson));
+        shareCredentials = ShareCredentialSet.FromJson(sealedJson);
     }
-    catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+    catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
     {
         // The message never quotes the file: it holds the token.
         startupProblems.Add($"{ConfigImport.FileName} cannot be opened here: it is not the file this computer's installer made, or it was changed. Install the agent again from a package.");
@@ -97,6 +102,7 @@ if (startupProblems.Count > 0)
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, options.StatusPort));
 
 builder.Logging.AddAgentFileLog(dataFolder);
+builder.Services.AddSingleton(shareCredentials);
 builder.Services.AddRobeemAgent(dataFolder);
 
 var app = builder.Build();

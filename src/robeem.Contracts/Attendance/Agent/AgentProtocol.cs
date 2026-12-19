@@ -40,5 +40,5 @@ public static class AgentProtocol
     public const string Unreachable = "Unreachable";
 
     /// <summary>The reasons an agent may give for an unreachable device. Nothing else is stored: the server maps each to its own words.</summary>
-    public static readonly IReadOnlyList<string> ErrorCodes = ["Refused", "Timeout", "Unauthorized", "Protocol", "FolderNotFound", "Other"];
+    public static readonly IReadOnlyList<string> ErrorCodes = ["Refused", "Timeout", "Unauthorized", "Protocol", "FolderNotFound", "FolderAccessDenied", "Other"];
 }

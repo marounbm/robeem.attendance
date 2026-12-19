@@ -21,6 +21,9 @@ public sealed class AgentPackageBuilder
         UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
         UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
 
+    // The section of agent.bin the agent reads share sign-ins from (robeem.Agent.Sync.ShareCredentialSet.SectionName; the Api does not reference the agent).
+    private const string ShareSection = "Shares";
+
     private const UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     // Files of a published tar.gz that must be runnable on the computer it is unpacked on, whatever the computer that made the archive lost.
@@ -52,16 +55,36 @@ public sealed class AgentPackageBuilder
         return isHttps || _environment.IsDevelopment() ? baseUrl : null;
     }
 
-    public AgentPackage Build(AgentPlatform platform, string installerPath, string apiBaseUrl, string tenantId, AgentCredentials agent)
+    /// <summary>
+    /// The sealed <c>agent.bin</c> alone, for an agent that is already installed: its file is replaced by this one and the service restarted.
+    /// It carries a new token (the token is never stored, so the old one cannot be put in again).
+    /// </summary>
+    public AgentPackage BuildConfiguration(string apiBaseUrl, string tenantId, AgentCredentials agent, IReadOnlyList<AgentShareSecret> shares) =>
+        new(Seal(apiBaseUrl, tenantId, agent, shares), "application/octet-stream", AgentConfigProtection.FileName);
+
+    public AgentPackage Build(AgentPlatform platform, string installerPath, string apiBaseUrl, string tenantId, AgentCredentials agent, IReadOnlyList<AgentShareSecret> shares)
     {
-        var config = AgentConfigProtection.Protect(JsonSerializer.SerializeToUtf8Bytes(
-            new { Agent = new { BaseUrl = apiBaseUrl, TenantId = tenantId, agent.AgentKey, agent.Token, agent.Name } },
-            new JsonSerializerOptions { WriteIndented = true }));
+        var config = Seal(apiBaseUrl, tenantId, agent, shares);
         var baseName = $"robeem-agent-{tenantId}-{agent.AgentKey}-{platform.Key}";
 
         return platform.Kind == AgentInstallerKind.Msi
             ? new AgentPackage(BuildZip(platform, installerPath, config), "application/zip", $"{baseName}.zip")
             : new AgentPackage(BuildTarGz(installerPath, config), "application/gzip", $"{baseName}.tar.gz");
+    }
+
+    // The configuration is sealed so the token and the share passwords are not readable text. "Shares" is keyed by the folder's device id.
+    private static byte[] Seal(string apiBaseUrl, string tenantId, AgentCredentials agent, IReadOnlyList<AgentShareSecret> shares)
+    {
+        var configuration = new Dictionary<string, object>
+        {
+            ["Agent"] = new { BaseUrl = apiBaseUrl, TenantId = tenantId, agent.AgentKey, agent.Token, agent.Name },
+        };
+        if (shares.Count > 0)
+        {
+            configuration[ShareSection] = shares.ToDictionary(s => s.ExternalDeviceId, s => new { s.UserName, s.Password }, StringComparer.OrdinalIgnoreCase);
+        }
+
+        return AgentConfigProtection.Protect(JsonSerializer.SerializeToUtf8Bytes(configuration, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static byte[] BuildZip(AgentPlatform platform, string installerPath, byte[] config)
