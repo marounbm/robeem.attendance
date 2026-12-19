@@ -220,13 +220,14 @@ public sealed class FolderPollerTests : IDisposable
 
     private Task ScanAsync() => Poller().ScanAsync(Assignment(_watched), CancellationToken.None);
 
-    private FolderPoller Poller() => new(
+    private FolderPoller Poller(FolderShareAccess? shares = null) => new(
         _runtime,
         _state,
         new CloudClient(new HttpClient(_server) { BaseAddress = new Uri("https://example.test/") }, Options.Create(_options)),
         Options.Create(_options),
         TimeProvider.System,
-        NullLogger<FolderPoller>.Instance);
+        NullLogger<FolderPoller>.Instance,
+        shares ?? new FolderShareAccess(ShareCredentialSet.Empty, new FakeShareConnector(ShareConnectOutcome.Connected)));
 
     private sealed class FakeServer : HttpMessageHandler
     {

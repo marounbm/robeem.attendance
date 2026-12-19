@@ -112,17 +112,23 @@ public static class DisplayFormats
     /// whatever else is open on it, until the approver decides.
     /// </remarks>
     public static string DayStatus(string? status, int exceptionCount, bool pendingApproval = false, bool underTime = false) =>
-        pendingApproval ? "Pending approval"
-        : WaitsForExceptions(status, exceptionCount) ? "Open exceptions"
-        : IsUnderTimed(status, exceptionCount, underTime) ? "Under timed"
-        : Words(status == "Calculated" ? "Approved" : status);
+        pendingApproval
+            ? "Pending approval"
+            : WaitsForExceptions(status, exceptionCount)
+                ? "Open exceptions"
+                : IsUnderTimed(status, exceptionCount, underTime)
+                    ? "Under timed"
+                    : Words(status == "Calculated" ? "Approved" : status);
 
     /// <summary>The Bootstrap badge colour of a day's status; see <see cref="DayStatus"/>.</summary>
     public static string DayStatusBadge(string? status, int exceptionCount, bool pendingApproval = false, bool underTime = false) =>
-        pendingApproval ? "warning"
-        : WaitsForExceptions(status, exceptionCount) ? "info"
-        : IsUnderTimed(status, exceptionCount, underTime) ? "primary"
-        : Badge(status == "Calculated" ? "Approved" : status);
+        pendingApproval
+            ? "warning"
+            : WaitsForExceptions(status, exceptionCount)
+                ? "info"
+                : IsUnderTimed(status, exceptionCount, underTime)
+                    ? "primary"
+                    : Badge(status == "Calculated" ? "Approved" : status);
 
     /// <summary>Explains a day's status when the name alone would mislead; null when it needs no explanation.</summary>
     public static string? DayStatusHint(string? status, int exceptionCount, bool pendingApproval = false, bool underTime = false) =>

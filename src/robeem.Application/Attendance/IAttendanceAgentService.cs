@@ -35,6 +35,3 @@ public interface IAttendanceAgentService
     /// </summary>
     Task<AgentDeleteResult> DeleteAsync(int id, CancellationToken cancellationToken);
 }
-
-/// <summary>What a downloaded package is preconfigured with.</summary>
-public sealed record AgentCredentials(int AgentId, string Name, string AgentKey, string Token);

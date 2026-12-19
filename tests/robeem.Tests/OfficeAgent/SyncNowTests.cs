@@ -246,7 +246,7 @@ public sealed class SyncNowTests : IDisposable
         new(_runtime, _state, _outbox, _outboxSignal, new DeviceDriverFactory(new Dictionary<string, IDeviceDriver> { ["zkteco"] = _machine }), Options.Create(_options), new ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DevicePoller>.Instance);
 
     private FolderPoller Folders() =>
-        new(_runtime, _state, _cloud, Options.Create(_options), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<FolderPoller>.Instance);
+        new(_runtime, _state, _cloud, Options.Create(_options), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<FolderPoller>.Instance, new FolderShareAccess(ShareCredentialSet.Empty, new FakeShareConnector(ShareConnectOutcome.Connected)));
 
     private SyncNowCoordinator Coordinator() =>
         new(_runtime, Devices(), Folders(), _outbox, _outboxSignal, _heartbeatSignal, _log.Create<SyncNowCoordinator>(), drainTimeout: TimeSpan.FromSeconds(10));

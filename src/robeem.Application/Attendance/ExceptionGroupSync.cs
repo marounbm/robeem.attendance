@@ -106,7 +106,9 @@ internal static class ExceptionGroupSync
     }
 
     private static AttendanceExceptionStatus Derive(IReadOnlyCollection<AttendanceException> members) =>
-        members.Any(m => m.Status == AttendanceExceptionStatus.Open) ? AttendanceExceptionStatus.Open
-        : members.Any(m => m.Status == AttendanceExceptionStatus.PendingCorrection) ? AttendanceExceptionStatus.PendingCorrection
-        : AttendanceExceptionStatus.Closed;
+        members.Any(m => m.Status == AttendanceExceptionStatus.Open)
+            ? AttendanceExceptionStatus.Open
+            : members.Any(m => m.Status == AttendanceExceptionStatus.PendingCorrection)
+                ? AttendanceExceptionStatus.PendingCorrection
+                : AttendanceExceptionStatus.Closed;
 }

@@ -168,9 +168,11 @@ public sealed class CompensationController : Controller
         new(new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetPreamble().Concat(Encoding.UTF8.GetBytes(text)).ToArray(), "text/csv") { FileDownloadName = name };
 
     private static string Mode(string? mode) =>
-        string.Equals(mode, CompensationIndexViewModel.Containing, StringComparison.OrdinalIgnoreCase) ? CompensationIndexViewModel.Containing
-        : string.Equals(mode, CompensationIndexViewModel.Last, StringComparison.OrdinalIgnoreCase) ? CompensationIndexViewModel.Last
-        : CompensationIndexViewModel.Latest;
+        string.Equals(mode, CompensationIndexViewModel.Containing, StringComparison.OrdinalIgnoreCase)
+            ? CompensationIndexViewModel.Containing
+            : string.Equals(mode, CompensationIndexViewModel.Last, StringComparison.OrdinalIgnoreCase)
+                ? CompensationIndexViewModel.Last
+                : CompensationIndexViewModel.Latest;
 
     private static string? Clean(string? search) => string.IsNullOrWhiteSpace(search) ? null : search.Trim();
 

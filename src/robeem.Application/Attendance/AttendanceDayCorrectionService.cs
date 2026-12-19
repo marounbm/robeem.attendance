@@ -699,11 +699,15 @@ public sealed class AttendanceDayCorrectionService : IAttendanceDayCorrectionSer
         foreach (var row in rows)
         {
             var type = changed.TryGetValue(row.Id, out var corrected) ? corrected : row.NormalizedEventType;
-            var state = ignored.Contains(row.Id) ? "Ignored"
-                : row.DuplicateStatus != DuplicateStatus.Unique ? "Duplicate"
-                : row.ProcessingStatus == NormalizedTransactionProcessingStatus.Excluded || row.ExceptionStatus == TransactionExceptionStatus.FlaggedUnrecognizedDevice || row.NormalizedEventType == NormalizedEventType.Other ? "NotCounted"
-                : changed.ContainsKey(row.Id) ? "Changed"
-                : "Counted";
+            var state = ignored.Contains(row.Id)
+                ? "Ignored"
+                : row.DuplicateStatus != DuplicateStatus.Unique
+                    ? "Duplicate"
+                    : row.ProcessingStatus == NormalizedTransactionProcessingStatus.Excluded || row.ExceptionStatus == TransactionExceptionStatus.FlaggedUnrecognizedDevice || row.NormalizedEventType == NormalizedEventType.Other
+                        ? "NotCounted"
+                        : changed.ContainsKey(row.Id)
+                            ? "Changed"
+                            : "Counted";
             var editable = state is "Counted" or "Changed";
             pointedAt.TryGetValue(row.Id, out var problem);
             var item = new DayPunchItem
@@ -765,9 +769,11 @@ public sealed class AttendanceDayCorrectionService : IAttendanceDayCorrectionSer
                     && c.AttendanceApproval!.Status == AttendanceApprovalStatus.Pending,
                 cancellationToken);
         var anyOpen = listed.Any(e => e.Status == nameof(AttendanceExceptionStatus.Open));
-        var reason = pending ? "A correction of this day is already waiting for a decision."
-            : !anyOpen ? "This day has no exception to correct."
-            : null;
+        var reason = pending
+            ? "A correction of this day is already waiting for a decision."
+            : !anyOpen
+                ? "This day has no exception to correct."
+                : null;
 
         // Every shift needs a check-in and a check-out (a day with no schedule, one); a shift with a break needs the pair of break punches
         // when the policy asks for them, the same rule that makes a shift incomplete when it is calculated.

@@ -59,24 +59,11 @@ public sealed class AgentsApiClient : IAgentsApiClient
         return new AgentDeleteResult(true, null);
     }
 
-    public async Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken)
-    {
-        using var response = await _http.PostAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/package?platform={Uri.EscapeDataString(platform)}", null, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
+    public Task<AgentPackageResult?> DownloadPackageAsync(int id, string platform, CancellationToken cancellationToken) =>
+        DownloadAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/package?platform={Uri.EscapeDataString(platform)}", "robeem-agent.zip", cancellationToken);
 
-        // The server will not make a package it cannot make properly (no published agent, or an address that is not https): it says why.
-        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
-        {
-            return new AgentPackageResult(null, string.Empty, await ReadProblemAsync(response, cancellationToken));
-        }
-
-        await ApiResponses.EnsureSuccessAsync(response, cancellationToken);
-        var name = response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName ?? "robeem-agent.zip";
-        return new AgentPackageResult(await response.Content.ReadAsByteArrayAsync(cancellationToken), name.Trim('"'), null);
-    }
+    public Task<AgentPackageResult?> DownloadConfigurationAsync(int id, CancellationToken cancellationToken) =>
+        DownloadAsync($"{Path}/{id.ToString(CultureInfo.InvariantCulture)}/configuration", "agent.bin", cancellationToken);
 
     private static async Task<string> ReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
@@ -92,5 +79,24 @@ public sealed class AgentsApiClient : IAgentsApiClient
         {
             return "The server could not make the package.";
         }
+    }
+
+    private async Task<AgentPackageResult?> DownloadAsync(string url, string defaultName, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(url, null, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        // The server will not make a package it cannot make properly (no published agent, or an address that is not https): it says why.
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
+        {
+            return new AgentPackageResult(null, string.Empty, await ReadProblemAsync(response, cancellationToken));
+        }
+
+        await ApiResponses.EnsureSuccessAsync(response, cancellationToken);
+        var name = response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName ?? defaultName;
+        return new AgentPackageResult(await response.Content.ReadAsByteArrayAsync(cancellationToken), name.Trim('"'), null);
     }
 }

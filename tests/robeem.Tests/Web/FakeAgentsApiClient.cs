@@ -25,6 +25,10 @@ public sealed class FakeAgentsApiClient : IAgentsApiClient
 
     public List<int> DeleteRequests { get; } = [];
 
+    public AgentPackageResult? Configuration { get; set; }
+
+    public List<int> ConfigurationRequests { get; } = [];
+
     public Task<IReadOnlyList<AgentItem>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<AgentItem>>(Agents.ToList());
 
     public Task<ApiSaveResult> CreateAsync(AgentInput input, CancellationToken cancellationToken)
@@ -50,5 +54,11 @@ public sealed class FakeAgentsApiClient : IAgentsApiClient
         PackageRequests++;
         LastPlatform = platform;
         return Task.FromResult(Package);
+    }
+
+    public Task<AgentPackageResult?> DownloadConfigurationAsync(int id, CancellationToken cancellationToken)
+    {
+        ConfigurationRequests.Add(id);
+        return Task.FromResult(Configuration);
     }
 }

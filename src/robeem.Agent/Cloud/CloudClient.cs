@@ -107,9 +107,11 @@ public sealed class CloudClient
         {
             using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
             var root = document.RootElement;
-            var reason = root.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 } text ? text
-                : root.TryGetProperty("title", out var title) ? title.GetString() ?? string.Empty
-                : string.Empty;
+            var reason = root.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 } text
+                ? text
+                : root.TryGetProperty("title", out var title)
+                    ? title.GetString() ?? string.Empty
+                    : string.Empty;
             return reason.Length <= 300 ? reason : reason[..300];
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)

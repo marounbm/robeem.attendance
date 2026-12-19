@@ -134,6 +134,44 @@ Windows the service runs as the local system account, so the folder must be a **
 write; a mapped drive letter (`Z:`) does not exist for the service. If the folder cannot be opened the agent says *FolderNotFound* and the
 Devices screen shows the reason.
 
+### A folder on a network share, with a user name and password
+
+For a share the computer account may not open, give the folder its own sign-in. **Nothing is typed or edited on the office computer**: the
+sign-in is set on the platform and arrives inside the agent's sealed `agent.bin`, like the agent's token.
+
+1. **The secret, on the server.** Keep the share's user name and password as a JSON secret in the server's secret store (user-secrets in
+   Development, Key Vault or an environment variable in production), under `Secrets:{tenant id}:{name}`, for example `Secrets:demo:hr-share`:
+   `{"userName": "DOMAIN\\svc-attendance", "password": "the password"}`. It is never in a table and never typed into a screen.
+2. **The reference, on the platform.** The folder device's address is the **UNC path** (`\\fileserver\hr\exports\attendance`). In the folder's
+   connection (*Connections*, the device's own or its integration's default) set **Secret reference** to the name (`hr-share`).
+3. **Deliver it.** *Agents → Download agent* (a new install) or *Agents → More → Download configuration (agent.bin)* (an agent that is
+   installed already). The server reads the secret and seals it into `agent.bin` under `Shares`, keyed by the folder's **device id**. Nothing is
+   sent if a secret is missing or is not that JSON: the server answers with the reason and **keeps the agent's current token**.
+4. **On the office computer, replace the configuration.** Either install again from the new package, or replace the installed `agent.bin`
+   with the downloaded one (Windows: `C:\Program Files\robeem Agent\agent.bin`, or `%ProgramData%\robeem Agent\instances\{key}\agent.bin` for an
+   instance; Linux `/opt/robeem-agent/agent.bin` and macOS `/usr/local/robeem-agent/agent.bin`, keeping the owner and mode 0600) and restart the
+   service (`Restart-Service RobeemAgent`). The agent reads the file at start; a configuration changed on the platform changes nothing there
+   until that is done.
+
+Rules:
+
+- The agent takes share sign-ins **only from `agent.bin`**. A `devices.local.json` cannot add or change one, so a person at the computer
+  cannot point a folder at another account. Changing a sign-in is a new configuration from the platform.
+- **A new configuration carries a new token** (the server stores only a token's hash, so it cannot put the old one back). The configuration that
+  was installed stops working until the file is replaced, so download it when you can replace it at once.
+- The account needs **read, write and delete** on the folder (the agent zips each file into `processed` and removes the original).
+- Each round the agent signs in to the share (`\\fileserver\hr`), reads the folder, and signs out again. It does this with the Windows
+  network API, in the service's own session; no drive letter is made.
+- `agent.bin` is encrypted (the sign-in is not readable text in the package, on disk or in a zip), and the installer keeps its own copy sealed
+  to the computer. The password is never written to the log, the status page, the audit log or an error message, and is not stored by robeem.
+  The limits of the encryption are those of the rest of `agent.bin` (see *How `agent.bin` is protected*): it keeps the secret out of sight, it
+  does not stop someone who takes the agent apart.
+- A wrong user or password, a locked or expired account, or Windows refusing two accounts for one server (error 1219: another program already
+  holds a connection to that server under a different account) is reported as *FolderAccessDenied*; a server or share that cannot be found is
+  *FolderNotFound*. The log has the Windows error number. A folder that has a sign-in but whose address is not a UNC path is reported as a mistake.
+  The server only puts a sign-in on a folder device whose address is a UNC path.
+- Windows only.
+
 ## Connect now, and the log files (on the office computer)
 
 The agent's status page, `http://127.0.0.1:5199/`, has two more things for the person at that computer:
@@ -256,10 +294,16 @@ installed in, create `devices.local.json` (administrators only) and restart the 
 { "Devices": { "ZK-SIM-1": { "CommKey": 1234 } } }
 ```
 
-The name is the device's id as set up in robeem.
+The name is the device's id as set up in robeem. This file is the one thing still kept by hand on the computer, and only for a machine's
+communication key. A network share's sign-in cannot be put here: it comes from the platform inside `agent.bin`.
 
 ## Not verified, and not built
 
+- **A share with a user name and password: not tried against a real file server.** The choice of when to sign in, the error codes and the
+  mapping of Windows error numbers, the secret resolution and the sealed delivery are tested; the `WNetAddConnection2` call itself needs a
+  share. Check once: set the secret and the connection's secret reference, download the configuration, replace `agent.bin`, restart the
+  service, drop a file in the share and see it zipped into `processed`; then use a wrong password in the secret, download again and see
+  *FolderAccessDenied* on the Devices screen.
 - **Verified against the ZKTeco simulator only** (`ZkSimulatorTests`, opt in). The framing and checksum follow pyzk and node-zklib, and the
   communication-key proof follows pyzk, but a real machine's firmware may differ. A machine with a communication key, a record format
   other than 40 bytes, or a log larger than one packet is untested. Try one real machine before relying on it.

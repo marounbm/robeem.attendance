@@ -216,6 +216,7 @@ public sealed class AgentGateway : IAgentGateway
     private static string ErrorText(string? code) => code switch
     {
         "FolderNotFound" => "The folder was not found on the agent's computer.",
+        "FolderAccessDenied" => "The agent could not sign in to the shared folder: check the user name and password in devices.local.json on the agent's computer.",
         "Refused" => "The machine refused the connection.",
         "Timeout" => "The machine did not answer in time.",
         "Unauthorized" => "The machine did not accept the communication key.",

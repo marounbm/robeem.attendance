@@ -72,9 +72,11 @@ internal sealed class RawBatchWriter
             batch.ErrorSummary = $"For example: {example}";
         }
 
-        batch.Status = batch.RecordsFailed == 0 ? AttendanceBatchStatus.Succeeded
-            : batch.RecordsFailed == batch.RecordsIngested ? AttendanceBatchStatus.Failed
-            : AttendanceBatchStatus.PartiallyFailed;
+        batch.Status = batch.RecordsFailed == 0
+            ? AttendanceBatchStatus.Succeeded
+            : batch.RecordsFailed == batch.RecordsIngested
+                ? AttendanceBatchStatus.Failed
+                : AttendanceBatchStatus.PartiallyFailed;
         batch.CompletedAt = DateTime.Now;
     }
 

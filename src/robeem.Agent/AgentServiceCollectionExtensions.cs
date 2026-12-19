@@ -33,6 +33,10 @@ public static class AgentServiceCollectionExtensions
         services.AddSingleton<HeartbeatSignal>();
 
         // The pollers are also what a Sync now runs, so the host and the coordinator must share one of each.
+        // The share sign-ins come from the sealed configuration (Program.cs registers them); a host without any signs in to nothing.
+        services.TryAddSingleton(ShareCredentialSet.Empty);
+        services.AddSingleton<IShareConnector, WindowsShareConnector>();
+        services.AddSingleton<FolderShareAccess>();
         services.AddSingleton<DevicePoller>();
         services.AddSingleton<FolderPoller>();
         services.AddSingleton<SyncNowCoordinator>();

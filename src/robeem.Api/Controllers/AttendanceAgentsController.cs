@@ -22,12 +22,14 @@ public sealed class AttendanceAgentsController : ControllerBase
     private readonly IAttendanceAgentService _agents;
     private readonly AgentPackageBuilder _packages;
     private readonly ITenantContext _tenant;
+    private readonly IAgentShareCredentialResolver _shares;
 
-    public AttendanceAgentsController(IAttendanceAgentService agents, AgentPackageBuilder packages, ITenantContext tenant)
+    public AttendanceAgentsController(IAttendanceAgentService agents, AgentPackageBuilder packages, ITenantContext tenant, IAgentShareCredentialResolver shares)
     {
         _agents = agents;
         _packages = packages;
         _tenant = tenant;
+        _shares = shares;
     }
 
     [HttpGet]
@@ -75,7 +77,7 @@ public sealed class AttendanceAgentsController : ControllerBase
     [HttpPost("{id:int}/package")]
     public async Task<IActionResult> Package(int id, [FromQuery] string? platform, CancellationToken cancellationToken)
     {
-        if (await _agents.GetAsync(id, cancellationToken) is null)
+        if (await _agents.GetAsync(id, cancellationToken) is not { } agent)
         {
             return NotFound();
         }
@@ -97,14 +99,54 @@ public sealed class AttendanceAgentsController : ControllerBase
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "The agent would call this server over plain http.", detail: "Set Agent:PublicApiBaseUrl to this server's https address.");
         }
 
+        var shares = await _shares.ResolveAsync(agent.AgentKey, cancellationToken);
+        if (!shares.Succeeded)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "A share sign-in for this agent cannot be made.", detail: shares.Problem);
+        }
+
         var credentials = await _agents.IssueTokenAsync(id, cancellationToken);
         if (credentials is null)
         {
             return NotFound();
         }
 
-        var package = _packages.Build(target, installer, baseUrl, _tenant.TenantId!, credentials);
+        var package = _packages.Build(target, installer, baseUrl, _tenant.TenantId!, credentials, shares.Shares);
         return File(package.Bytes, package.ContentType, package.FileName);
+    }
+
+    /// <summary>
+    /// Makes the agent's configuration file alone (<c>agent.bin</c>), for an agent that is already installed: replace the installed file with
+    /// it and restart the service. It has the current share sign-ins and a new token; the previous token stops working. 409 with the reason
+    /// when the sign-ins cannot be made or the address would not be https (nothing is changed then).
+    /// </summary>
+    [HttpPost("{id:int}/configuration")]
+    public async Task<IActionResult> Configuration(int id, CancellationToken cancellationToken)
+    {
+        if (await _agents.GetAsync(id, cancellationToken) is not { } agent)
+        {
+            return NotFound();
+        }
+
+        if (_packages.ApiBaseUrl(Request) is not { } baseUrl)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "The agent would call this server over plain http.", detail: "Set Agent:PublicApiBaseUrl to this server's https address.");
+        }
+
+        var shares = await _shares.ResolveAsync(agent.AgentKey, cancellationToken);
+        if (!shares.Succeeded)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "A share sign-in for this agent cannot be made.", detail: shares.Problem);
+        }
+
+        var credentials = await _agents.IssueTokenAsync(id, cancellationToken);
+        if (credentials is null)
+        {
+            return NotFound();
+        }
+
+        var configuration = _packages.BuildConfiguration(baseUrl, _tenant.TenantId!, credentials, shares.Shares);
+        return File(configuration.Bytes, configuration.ContentType, configuration.FileName);
     }
 
     /// <summary>The platforms an agent can be downloaded for, and which of them this server has published.</summary>

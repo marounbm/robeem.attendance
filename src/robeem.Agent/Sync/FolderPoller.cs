@@ -22,6 +22,7 @@ public sealed class FolderPoller : BackgroundService
     private readonly AgentOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<FolderPoller> _logger;
+    private readonly FolderShareAccess _shares;
 
     // Sent but not yet zipped away (the zip failed): not sent a second time, only moved again. Keyed by path, size and time.
     private readonly HashSet<string> _sent = [];
@@ -30,8 +31,9 @@ public sealed class FolderPoller : BackgroundService
     private readonly SemaphoreSlim _round = new(1, 1);
     private readonly WakeSignal _wake = new();
 
-    public FolderPoller(AgentRuntime runtime, AgentStateStore state, CloudClient cloud, IOptions<AgentOptions> options, TimeProvider clock, ILogger<FolderPoller> logger)
+    public FolderPoller(AgentRuntime runtime, AgentStateStore state, CloudClient cloud, IOptions<AgentOptions> options, TimeProvider clock, ILogger<FolderPoller> logger, FolderShareAccess shares)
     {
+        _shares = shares;
         _runtime = runtime;
         _state = state;
         _cloud = cloud;
@@ -80,6 +82,19 @@ public sealed class FolderPoller : BackgroundService
     public async Task<RoundResult> ScanAsync(AgentDeviceAssignment source, CancellationToken cancellationToken)
     {
         _state.Update(source.DeviceId, s => (s.Name, s.ExternalDeviceId, s.Host) = (source.Name, source.ExternalDeviceId, source.Host));
+
+        // A share with credentials is signed in to for this round only; the connection ends when the round does.
+        using var share = _shares.Open(source.ExternalDeviceId, source.Host);
+        if (share.Failure is { } denied)
+        {
+            if (share.OsCode != 0)
+            {
+                _logger.LogWarning("Signing in to the share of {Folder} failed with Windows error {Code}.", source.Name, share.OsCode);
+            }
+
+            Fail(source, denied.Code, denied.Message);
+            return new RoundResult(1, 0, 0, 1);
+        }
 
         if (!Directory.Exists(source.Host))
         {

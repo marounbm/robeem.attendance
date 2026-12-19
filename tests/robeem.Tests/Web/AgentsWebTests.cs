@@ -59,6 +59,30 @@ public sealed class AgentsWebTests
     }
 
     [Fact]
+    public async Task TheConfigurationAlone_IsSentAsTheAgentBinTheApiMade()
+    {
+        _agents.Configuration = new AgentPackageResult([1, 2, 3], "agent.bin", null);
+
+        var file = Assert.IsType<FileContentResult>(await Controller().Configuration(1, CancellationToken.None));
+
+        Assert.Equal([1], _agents.ConfigurationRequests);
+        Assert.Equal(("application/octet-stream", "agent.bin"), (file.ContentType, file.FileDownloadName));
+    }
+
+    [Fact]
+    public async Task AConfigurationTheServerWillNotMake_ShowsItsReason_AndAMissingAgentIsNotFound()
+    {
+        _agents.Configuration = new AgentPackageResult(null, string.Empty, "The secret 'hr-share' of the folder 'HR exports' is not configured on the server.");
+        var controller = Controller();
+
+        Assert.IsType<RedirectToActionResult>(await controller.Configuration(1, CancellationToken.None));
+        Assert.Equal("The secret 'hr-share' of the folder 'HR exports' is not configured on the server.", controller.TempData["ErrorMessage"]);
+
+        _agents.Configuration = null;
+        Assert.IsType<NotFoundResult>(await controller.Configuration(2, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Delete_AsksTheApi_AndSaysThatTheAgentWasDeleted()
     {
         var controller = Controller();

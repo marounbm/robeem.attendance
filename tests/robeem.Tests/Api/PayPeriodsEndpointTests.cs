@@ -164,16 +164,16 @@ public sealed class PayPeriodsEndpointTests : IAsyncDisposable
     {
         public int Asked { get; private set; }
 
-        public Task<IReadOnlyList<PayrollAttendanceDay>> GetApprovedRecordsAsync(DateTime from, DateTime to, CancellationToken cancellationToken) =>
-            GetApprovedRecordsAsync(from, to, null, cancellationToken);
+        public Task<IReadOnlyList<PayrollAttendanceDay>> GetApprovedRecordsAsync(DateTime payPeriodStart, DateTime payPeriodEnd, CancellationToken cancellationToken) =>
+            GetApprovedRecordsAsync(payPeriodStart, payPeriodEnd, null, cancellationToken);
 
-        public Task<IReadOnlyList<PayrollAttendanceDay>> GetApprovedRecordsAsync(DateTime from, DateTime to, string? employee, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<PayrollAttendanceDay>> GetApprovedRecordsAsync(DateTime payPeriodStart, DateTime payPeriodEnd, string? employee, CancellationToken cancellationToken)
         {
             Asked++;
             return Task.FromResult<IReadOnlyList<PayrollAttendanceDay>>([]);
         }
 
-        public Task<IReadOnlyList<PayrollAttendanceDay>> GetApprovedRecordsAsync(DateTime from, DateTime to, IReadOnlyCollection<int> employeeIds, bool includeClosedPeriods, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<PayrollAttendanceDay>> GetApprovedRecordsAsync(DateTime payPeriodStart, DateTime payPeriodEnd, IReadOnlyCollection<int> employeeIds, bool includeClosedPeriods, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<PayrollAttendanceDay>>([]);
     }
 }

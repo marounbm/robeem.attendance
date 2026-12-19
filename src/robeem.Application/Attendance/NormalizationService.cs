@@ -160,9 +160,11 @@ public sealed class NormalizationService : INormalizationService
         }
 
         // The zone a wall-clock time is read in: its device's, else the integration's.
-        var zoneId = !string.IsNullOrWhiteSpace(device?.TimeZoneId) ? device!.TimeZoneId
-            : !string.IsNullOrWhiteSpace(integration.TimeZoneId) ? integration.TimeZoneId
-            : null;
+        var zoneId = !string.IsNullOrWhiteSpace(device?.TimeZoneId)
+            ? device!.TimeZoneId
+            : !string.IsNullOrWhiteSpace(integration.TimeZoneId)
+                ? integration.TimeZoneId
+                : null;
 
         var utc = raw.TransactionTimestampParsed ?? timestamp.Value.ToUtc(zoneId);
         if (utc is null)
@@ -230,9 +232,11 @@ public sealed class NormalizationService : INormalizationService
             OriginalEventType = OriginalEventType(raw),
             EventSource = AttendanceEventSource.Device,
             ConfidenceStatus = confidence,
-            ExceptionStatus = device is null ? TransactionExceptionStatus.FlaggedUnrecognizedDevice
-                : employeeId is null ? TransactionExceptionStatus.FlaggedUnrecognizedEmployee
-                : TransactionExceptionStatus.None,
+            ExceptionStatus = device is null
+                ? TransactionExceptionStatus.FlaggedUnrecognizedDevice
+                : employeeId is null
+                    ? TransactionExceptionStatus.FlaggedUnrecognizedEmployee
+                    : TransactionExceptionStatus.None,
 
             // f. The duplicate key's time bucket.
             DuplicateBucketTimestampUtc = Bucket(utc.Value, policy.DuplicateTimeWindowSeconds),
