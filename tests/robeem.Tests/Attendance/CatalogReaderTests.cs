@@ -29,7 +29,7 @@ public sealed class CatalogReaderTests : IDisposable
         var biostar = (await reader.GetConnectorAsync("suprema-biostar", CancellationToken.None))!;
         var webhook = (await reader.GetConnectorAsync("generic-webhook", CancellationToken.None))!;
 
-        Assert.Equal(("zkteco", "ZKTeco attendance export", true, null), (zk.VendorKey, zk.DefaultPayloadFormatName, zk.IsUsable, zk.AdapterKey));
+        Assert.Equal(("zkteco", "ZKTeco attendance export", true, "generic-webhook"), (zk.VendorKey, zk.DefaultPayloadFormatName, zk.IsUsable, zk.AdapterKey));
         Assert.Equal(["RestApi"], biostar.Transports);
         Assert.Equal((true, true), (biostar.IsUsable, biostar.SupportsIncrementalSync));
         Assert.False(webhook.IsUsable);

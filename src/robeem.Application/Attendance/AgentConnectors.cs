@@ -29,4 +29,28 @@ public static class AgentConnectors
             ? AgentProtocol.FolderDriver
             : driver;
     }
+
+    /// <summary>
+    /// The agent's driver for one device. A connector named <c>{driver}-agent</c> says it by its key. Any other connector (the vendor's own,
+    /// such as <c>zkteco</c>, given a device-SDK connection that names an agent) is read from a folder when the device's address is a
+    /// folder's path, else by the driver of the same name as the connector's key: one connector can serve a vendor's machine and its exported files.
+    /// </summary>
+    public static string? DriverOf(string connectorKey, string host)
+    {
+        if (DriverOf(connectorKey) is { } byKey)
+        {
+            return byKey;
+        }
+
+        return LooksLikeFolderPath(host) ? AgentProtocol.FolderDriver : connectorKey;
+    }
+
+    /// <summary>A full path on the agent's computer: a drive (<c>C:\Exports</c>), a share (<c>\\server\share</c>) or a rooted path (<c>/srv/exports</c>).</summary>
+    public static bool LooksLikeFolderPath(string? host)
+    {
+        var value = (host ?? string.Empty).Trim();
+        return value.StartsWith(@"\\", StringComparison.Ordinal)
+            || value.StartsWith('/')
+            || (value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '\\' or '/');
+    }
 }

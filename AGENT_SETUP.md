@@ -41,7 +41,7 @@ The agent is published for the systems an office computer may run. **Agents → 
 ## For each office (an integration administrator, in robeem)
 
 1. **Settings → Agents → Make an agent** (e.g. "Head office PC").
-2. **Settings → Devices → Set up a device**: vendor *ZKTeco*, connector *ZKTeco machine (office agent)*, transport *Device SDK*, choose the
+2. **Settings → Devices → Set up a device**: vendor *ZKTeco*, connector *ZKTeco*, transport *Device SDK*, choose the
    agent, then the machine: its name, **address on the office network** and port (4370 when empty), time zone, and what it sends. For a
    ZKTeco machine choose *No types* unless you know its check-in/check-out keys are used correctly: the punches are then typed in order and
    marked as inferred.
@@ -106,10 +106,12 @@ the server. The Agents screen no longer has a button for it.)
 Some clocks are read with the maker's own software, which exports a file (CSV, XLS or XLSX). The agent can watch the folder that software
 exports to, and send each file to the tenant. It is set up like a machine:
 
-1. **Settings → Devices → Set up a device**: choose the vendor, then the connector **Folder of exported files (office agent)** (Generic
-   CSV layout) or **Folder of ZKTeco exports (office agent)** (the ZKTeco export layout), transport *Device SDK*, and the agent.
-   *A software whose export looks different needs a connector of its own, made by the platform administrator: key
-   `folder-{software}-agent`, with that software's payload format as its default.*
+1. **Settings → Devices → Set up a device**: choose the vendor, then the connector **ZKTeco** (its export layout) or **Folder of exported files (office agent)** (Generic
+   CSV layout), transport *Device SDK*, and the agent.
+   *The agent reads a device as a folder when its address is a path (`C:\Exports`, `\\server\share`, `/srv/exports`), whatever the connector:
+   a vendor's own connector with its payload format as default (such as ZKTeco) serves both its machines and its exported files. A software
+   whose export looks different needs a connector of its own, made by the platform administrator, with that software's payload format as its default
+   and the `DeviceSdk` transport.*
 2. As the device's address, give the **folder's full path on the agent's computer**, e.g. `C:\Exports\Attendance`. Set the **time zone** the
    export's times are in (a time with no offset is read in it), then **map the file's employee ids** to employees on the device page, as
    for any device. Every punch of a file belongs to this device.

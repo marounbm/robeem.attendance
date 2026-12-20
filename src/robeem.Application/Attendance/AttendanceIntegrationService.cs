@@ -1152,7 +1152,7 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
         // folder's full path on the agent's computer, which is the opposite, so the connector decides which of the two is asked for.
         var host = (input.Host ?? string.Empty).Trim();
         connectorKey ??= await _db.AttendanceIntegrations.AsNoTracking().Where(i => i.Id == integrationId).Select(i => i.ConnectorKey).FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
-        if (AgentConnectors.DriverOf(connectorKey) == AgentProtocol.FolderDriver)
+        if (AgentConnectors.DriverOf(connectorKey, host) == AgentProtocol.FolderDriver)
         {
             if (FolderPathProblem(host) is { } folderProblem)
             {

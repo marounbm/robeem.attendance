@@ -51,7 +51,7 @@ public sealed class AgentGateway : IAgentGateway
                 DeviceId = a.DeviceId,
                 ExternalDeviceId = a.ExternalDeviceId,
                 Name = a.Name,
-                DriverKey = AgentConnectors.DriverOf(a.ConnectorKey) ?? string.Empty,
+                DriverKey = AgentConnectors.DriverOf(a.ConnectorKey, a.Host) ?? string.Empty,
                 Host = a.Host,
                 Port = a.Port,
                 TimeZoneId = a.TimeZoneId,
@@ -179,7 +179,7 @@ public sealed class AgentGateway : IAgentGateway
 
         // Only the folder devices of this agent: a machine, or another agent's folder, is not found.
         var assignment = (await AgentAssignments.LoadAsync(_db, cancellationToken))
-            .FirstOrDefault(a => a.AgentKey == agent.AgentKey && a.DeviceId == deviceId && AgentConnectors.DriverOf(a.ConnectorKey) == AgentProtocol.FolderDriver);
+            .FirstOrDefault(a => a.AgentKey == agent.AgentKey && a.DeviceId == deviceId && AgentConnectors.DriverOf(a.ConnectorKey, a.Host) == AgentProtocol.FolderDriver);
         if (assignment is null)
         {
             return new AgentFileReceipt(AgentPunchOutcome.UnknownDevice);
