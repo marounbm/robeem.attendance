@@ -36,22 +36,23 @@ internal static class AttendanceSeedData
     [
         new("generic-csv", "Generic CSV upload", [], SupportsIncrementalSync: false, IsActive: true, DefaultFormat: GenericCsvFormatName),
         new("generic-webhook", "Generic webhook", [AttendanceTransport.Webhook], SupportsIncrementalSync: false, IsActive: false, AdapterKey: "generic-webhook"),
-        new("zkteco", "ZKTeco", [], SupportsIncrementalSync: false, IsActive: true, DefaultFormat: ZktecoFormatName, Manufacturer: "ZKTeco", WebsiteUrl: "https://www.zkteco.com"),
+
+        // One connector for everything of ZKTeco's: its exported files are read by the default format (a file upload, or a folder the
+        // office agent watches), its machines are read by the agent over the device SDK and pushed through the generic webhook's adapter.
+        new("zkteco", "ZKTeco", [AttendanceTransport.DeviceSdk], SupportsIncrementalSync: false, IsActive: true, DefaultFormat: ZktecoFormatName, Manufacturer: "ZKTeco", WebsiteUrl: "https://www.zkteco.com", AdapterKey: "generic-webhook"),
         new("suprema-biostar", "Suprema BioStar 2", [AttendanceTransport.RestApi], SupportsIncrementalSync: true, IsActive: true, AdapterKey: "suprema-biostar"),
     ];
 
     /// <summary>
-    /// The connectors a vendor has besides the one that carries its key. An office agent reads the machines and pushes their punches in the
-    /// generic webhook's JSON, so the connector is read by that adapter; the agent's driver is the connector key without <see cref="AgentConnectors.KeySuffix"/>.
+    /// The connectors a vendor has besides the one that carries its key. A vendor's own connector (such as <c>zkteco</c>) is read through
+    /// an office agent too: the agent's driver is the device's (a folder when its address is a path, else the connector's key, see
+    /// <see cref="AgentConnectors.DriverOf(string, string)"/>), so only a vendor with nothing of its own needs one named <c>{driver}-agent</c>.
     /// </summary>
     public static readonly SeedConnector[] ExtraConnectors =
     [
-        new(AgentConnectors.KeyOf("zkteco"), "zkteco", "ZKTeco machine (office agent)", [AttendanceTransport.DeviceSdk], AdapterKey: "generic-webhook"),
-
         // A folder on the agent's computer that exported files are dropped in: the agent sends each file whole, and the connector's payload
-        // format reads it. A software whose export looks different gets a connector of its own (folder-{software}-agent) with its own format.
+        // format reads it. A software whose export looks different is its vendor's own connector with its own format.
         new(AgentConnectors.KeyOf(AgentProtocol.FolderDriver), "generic-csv", "Folder of exported files (office agent)", [AttendanceTransport.DeviceSdk], DefaultFormat: GenericCsvFormatName),
-        new(AgentConnectors.KeyOf(AgentProtocol.FolderDriver + "-zkteco"), "zkteco", "Folder of ZKTeco exports (office agent)", [AttendanceTransport.DeviceSdk], DefaultFormat: ZktecoFormatName),
     ];
 
     /// <summary>

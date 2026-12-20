@@ -53,7 +53,7 @@ public sealed class AttendanceCatalogServicesTests : IDisposable
 
         Assert.Equal((true, false, true), (items[adapted].IsUsable, items[nothing].IsUsable, items[adapted].HasAdapter));
         Assert.Equal((false, false), (items[off].IsUsable, items[off].IsActive));
-        Assert.Equal(["folder-agent", "folder-zkteco-agent", "generic-csv", "zkteco"], items.Values.Where(p => p.IsUsable && p.DefaultPayloadFormatId != null).Select(p => p.ConnectorKey).Order());
+        Assert.Equal(["folder-agent", "generic-csv", "zkteco"], items.Values.Where(p => p.IsUsable && p.DefaultPayloadFormatId != null).Select(p => p.ConnectorKey).Order());
     }
 
     [Theory]

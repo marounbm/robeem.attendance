@@ -21,7 +21,7 @@ public sealed class AgentShareCredentialResolver : IAgentShareCredentialResolver
     {
         var folders = (await AgentAssignments.LoadAsync(_db, cancellationToken))
             .Where(a => a.AgentKey == agentKey
-                && AgentConnectors.DriverOf(a.ConnectorKey) == AgentProtocol.FolderDriver
+                && AgentConnectors.DriverOf(a.ConnectorKey, a.Host) == AgentProtocol.FolderDriver
                 && ShareRoots.Of(a.Host) is not null
                 && a.ConnectionId is not null)
             .ToList();

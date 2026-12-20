@@ -29,14 +29,16 @@ public sealed class AttendanceSeedTests : IDisposable
             ["generic-csv", "generic-webhook", "suprema-biostar", "zkteco"],
             db.AttendanceVendors.Select(p => p.VendorKey).OrderBy(k => k).ToArray());
         Assert.Equal(
-            ["folder-agent", "folder-zkteco-agent", "generic-csv", "generic-webhook", "suprema-biostar", "zkteco", "zkteco-agent"],
+            ["folder-agent", "generic-csv", "generic-webhook", "suprema-biostar", "zkteco"],
             db.AttendanceConnectorDefinitions.Select(c => c.ConnectorKey).OrderBy(k => k).ToArray());
 
-        // A ZKTeco machine in an office is read by an agent, whose punches arrive in the generic webhook's JSON: the vendor's second connector.
-        var agent = db.AttendanceConnectorDefinitions.Include(c => c.Transports).ThenInclude(t => t.Transport).Include(c => c.Vendor).Single(c => c.ConnectorKey == "zkteco-agent");
-        Assert.Equal(["DeviceSdk"], agent.Transports.Select(t => t.Transport!.TransportKey));
-        Assert.Equal(("zkteco", "generic-webhook", true), (agent.Vendor!.VendorKey, agent.AdapterKey, agent.IsActive));
-        Assert.Equal("zkteco", AgentConnectors.DriverOf(agent.ConnectorKey));
+        // ZKTeco has one connector: its exported files are read by the default format, and a machine in an office is read by an agent whose
+        // punches arrive in the generic webhook's JSON. Which of the two the agent does is the device's, so there is no second connector.
+        var zkteco = db.AttendanceConnectorDefinitions.Include(c => c.Transports).ThenInclude(t => t.Transport).Include(c => c.Vendor).Single(c => c.ConnectorKey == "zkteco");
+        Assert.Equal(["DeviceSdk"], zkteco.Transports.Select(t => t.Transport!.TransportKey));
+        Assert.Equal(("zkteco", "generic-webhook", true), (zkteco.Vendor!.VendorKey, zkteco.AdapterKey, zkteco.IsActive));
+        Assert.Equal("zkteco", AgentConnectors.DriverOf(zkteco.ConnectorKey, "192.168.1.201"));
+        Assert.Equal("folder", AgentConnectors.DriverOf(zkteco.ConnectorKey, @"C:\Exports"));
         Assert.Equal(["Database", "DeviceSdk", "FileUpload", "RestApi", "Sftp", "Webhook"], db.AttendanceTransportDefinitions.Select(t => t.TransportKey).AsEnumerable().Order(StringComparer.Ordinal));
         Assert.Equal(["Biometric", "Cloud", "Facial", "Mobile", "OnPrem", "RFID"], db.AttendanceDeviceTypes.Select(t => t.Name).OrderBy(n => n).ToArray());
         Assert.Equal(["Generic CSV", "Suprema BioStar 2 export", "ZKTeco attendance export"], db.AttendancePayloadFormats.Select(f => f.Name).OrderBy(n => n).ToArray());
@@ -118,7 +120,7 @@ public sealed class AttendanceSeedTests : IDisposable
         var zk = check.AttendanceVendors.Single(p => p.VendorKey == "zkteco");
         Assert.Equal(("Renamed", string.Empty), (zk.DisplayName, zk.Manufacturer));
         Assert.Equal(4, check.AttendanceVendors.Count());
-        Assert.Equal(7, check.AttendanceConnectorDefinitions.Count());
+        Assert.Equal(5, check.AttendanceConnectorDefinitions.Count());
 
         // The cleared default stays cleared: the format exists, so it is not linked again.
         Assert.Null(check.AttendanceConnectorDefinitions.Single(c => c.ConnectorKey == "generic-csv").DefaultPayloadFormatId);
@@ -226,7 +228,7 @@ public sealed class AttendanceSeedTests : IDisposable
         using var db = _database.CreateCatalog();
         var active = db.AttendanceConnectorDefinitions.Include(c => c.Vendor).Where(c => c.IsActive).ToList();
 
-        Assert.Equal(["folder-agent", "folder-zkteco-agent", "generic-csv", "suprema-biostar", "zkteco", "zkteco-agent"], active.Select(c => c.ConnectorKey).Order());
+        Assert.Equal(["folder-agent", "generic-csv", "suprema-biostar", "zkteco"], active.Select(c => c.ConnectorKey).Order());
         Assert.All(active, c => Assert.True(ConnectorUsability.IsUsable(c, c.Vendor!.IsActive, adapters), c.ConnectorKey));
     }
 
@@ -240,6 +242,7 @@ public sealed class AttendanceSeedTests : IDisposable
         Assert.True(adapters.IsRegistered("generic-webhook"));
         Assert.False(adapters.IsRegistered("zkteco"));
         Assert.False(adapters.IsRegistered("generic-csv"));
+        Assert.False(adapters.IsRegistered("zkteco-agent"));
         Assert.False(adapters.IsRegistered("something-new"));
     }
 

@@ -244,6 +244,24 @@ public sealed class DeviceSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task OneZktecoConnector_TakesAMachinesAddress_AndAFolderPath()
+    {
+        using var db = _database.CreateContext(TestDatabase.TenantA);
+        var service = Service(db);
+
+        var folderInput = Folder(@"C:\Exports\Attendance");
+        folderInput.ConnectorKey = "zkteco";
+        var folder = await service.SetUpDeviceAsync(folderInput, CancellationToken.None);
+        var machineInput = Folder("192.168.1.201");
+        machineInput.ConnectorKey = "zkteco";
+        machineInput.Device.ExternalDeviceId = "MACHINE-1";
+        var machine = await service.SetUpDeviceAsync(machineInput, CancellationToken.None);
+
+        Assert.True(folder.Result.Succeeded, string.Join(" ", folder.Result.Errors.Values));
+        Assert.True(machine.Result.Succeeded, string.Join(" ", machine.Result.Errors.Values));
+    }
+
+    [Fact]
     public async Task AFolderDevice_AddedLaterToAnExistingFolderIntegration_IsHeldToTheSameRule()
     {
         using var db = _database.CreateContext(TestDatabase.TenantA);
@@ -263,7 +281,7 @@ public sealed class DeviceSetupTests : IDisposable
 
     private static DeviceSetupInput Folder(string path) => new()
     {
-        ConnectorKey = "folder-zkteco-agent",
+        ConnectorKey = "folder-agent",
         Transport = "DeviceSdk",
         AuthMethod = "AgentToken",
         Settings = new Dictionary<string, string> { ["agentId"] = "key1" },

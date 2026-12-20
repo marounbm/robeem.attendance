@@ -33,7 +33,7 @@ public sealed class AgentGatewayTests : IDisposable
         MainToken = mainToken;
 
         using var db = _database.CreateContext(TestDatabase.TenantA);
-        var integration = new AttendanceIntegration { ConnectorKey = "zkteco-agent", DisplayName = "Office machines" };
+        var integration = new AttendanceIntegration { ConnectorKey = "zkteco", DisplayName = "Office machines" };
         var main = new AttendanceConnection { Integration = integration, Name = "Office PC", IsDefault = true, Transport = AttendanceTransport.DeviceSdk, AuthMethod = ConnectionAuthMethod.AgentToken, Settings = $$"""{"agentId":"{{AgentKeyOf("Office PC")}}"}""" };
         var other = new AttendanceConnection { Integration = integration, Name = "Warehouse PC", Transport = AttendanceTransport.DeviceSdk, AuthMethod = ConnectionAuthMethod.AgentToken, Settings = $$"""{"agentId":"{{otherKey}}"}""" };
         var frontDoor = new AttendanceDevice { Integration = integration, ExternalDeviceId = "ZK-1", Name = "Front door", TimeZoneId = "Asia/Beirut", Host = "192.168.1.201", Port = 4370 };

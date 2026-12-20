@@ -271,7 +271,7 @@ public sealed class AttendanceIntegrationServiceTests : IDisposable
 
         // Usable ones first (here only generic CSV has a default format), then the rest by name.
         Assert.Equal(
-            [("folder-agent", true), ("generic-csv", true), ("folder-zkteco-agent", true), ("generic-webhook", false), ("suprema-biostar", false), ("unreadable", false), ("zkteco", false), ("zkteco-agent", false)],
+            [("folder-agent", true), ("generic-csv", true), ("generic-webhook", false), ("suprema-biostar", false), ("unreadable", false), ("zkteco", false)],
             vendors.Select(p => (p.Key, p.IsActive)));
     }
 

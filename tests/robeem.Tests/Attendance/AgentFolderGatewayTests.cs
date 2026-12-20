@@ -42,7 +42,7 @@ public sealed class AgentFolderGatewayTests : IDisposable
         var folder = new AttendanceDevice { Integration = folders, ExternalDeviceId = "EXPORTS-1", Name = "Exports folder", TimeZoneId = "Asia/Beirut", Host = @"C:\Exports\Attendance" };
         var otherFolder = new AttendanceDevice { Integration = folders, Connection = otherConnection, ExternalDeviceId = "EXPORTS-2", Name = "Warehouse folder", TimeZoneId = "Asia/Beirut", Host = @"D:\Drop" };
 
-        var machines = new AttendanceIntegration { ConnectorKey = "zkteco-agent", DisplayName = "Machines" };
+        var machines = new AttendanceIntegration { ConnectorKey = "zkteco", DisplayName = "Machines" };
         var machineConnection = new AttendanceConnection { Integration = machines, Name = "Office PC", IsDefault = true, Transport = AttendanceTransport.DeviceSdk, AuthMethod = ConnectionAuthMethod.AgentToken, Settings = $$"""{"agentId":"{{_agentKey}}"}""" };
         var machine = new AttendanceDevice { Integration = machines, ExternalDeviceId = "ZK-1", Name = "Front door", TimeZoneId = "Asia/Beirut", Host = "192.168.1.201" };
 
@@ -71,6 +71,26 @@ public sealed class AgentFolderGatewayTests : IDisposable
     [InlineData("-agent", null)]
     public void TheDriverOfAConnector_IsFolderForEveryFolderConnector(string connectorKey, string? driver) =>
         Assert.Equal(driver, AgentConnectors.DriverOf(connectorKey));
+
+    [Theory]
+    [InlineData("zkteco", @"C:\Exports", "folder")]
+    [InlineData("zkteco", @"\\server\share\Exports", "folder")]
+    [InlineData("zkteco", "/srv/exports", "folder")]
+    [InlineData("zkteco", "192.168.1.201", "zkteco")]
+    [InlineData("zkteco", "clock.office.local", "zkteco")]
+    [InlineData("generic-csv", @"D:\Drop", "folder")]
+    [InlineData("zkteco-agent", "192.168.1.201", "zkteco")]
+    [InlineData("folder-zkteco-agent", "192.168.1.201", "folder")]
+    public void TheDriverOfADevice_IsItsFolderWhenItsAddressIsAPath_ElseTheConnectors(string connectorKey, string host, string driver) =>
+        Assert.Equal(driver, AgentConnectors.DriverOf(connectorKey, host));
+
+    [Theory]
+    [InlineData("relative\\folder")]
+    [InlineData("C:")]
+    [InlineData("1:\\x")]
+    [InlineData("")]
+    public void AnAddressThatIsNotAFullPath_IsNotAFolder(string host) =>
+        Assert.False(AgentConnectors.LooksLikeFolderPath(host));
 
     [Fact]
     public async Task TheAgentIsToldOfItsFolders_WithTheFoldersPathAsItsAddress()
