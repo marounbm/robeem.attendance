@@ -39,6 +39,7 @@ dotnet publish src/robeem.Web -c Release -o D:\@Deliveries\robeem.attendance\DAT
 - Publishing generates a `web.config` in each folder for the ASP.NET Core Module. Do not hand-edit it: it is regenerated on every publish.
 - Do **not** ship `appsettings.Development.json`. It lists `localhost` tenants and turns on the development user. Delete it from the publish folders.
 - Zip the two folders and copy them to the server.
+- The office agent's installers are **not** part of these two folders. If the server is to hand out the agent (the *Agents* screen), publish it separately: [section 5.4](#54-the-office-agent-its-installers-optional).
 
 ---
 
@@ -392,6 +393,8 @@ Never commit passwords. The values are stored in plain text in `applicationHost.
 | `Tenancy__Tenants__0__Name` | `Robeem Attendance PoC` |
 | `Tenancy__Tenants__0__ConnectionString` | `Host=localhost;Port=5432;Database=robeem_attendance_poc;Username=robeem_attendance_poc_user;Password=<pwd>` (section 4.2) |
 | `Secrets__poc__<reference>` | The secret that an `AttendanceConnection.SecretRef` names (webhook key, API password, decryption key) |
+| `Agent__PackagesFolder` | Only if the server hands out the office agent (section 5.4): the folder that holds its installers, `C:\inetpub\robeem-attendance-poc\agent-packages`. It is **outside** the `api` folder on purpose: an update replaces `api` with `robocopy /MIR`, which would delete installers kept inside it. The default, `agent-packages`, is inside it |
+| `Agent__PublicApiBaseUrl` | Only with the agent: the address the agent will call, `https://preview.robeem.com:9080/`. Must be **https**: the Api refuses (409) to make a package that would send the agent's token over plain http |
 
 Notes:
 
@@ -426,6 +429,8 @@ $settings = [ordered]@{
     'Tenancy__Tenants__0__Id'                      = 'poc'
     'Tenancy__Tenants__0__Name'                    = 'Robeem Attendance PoC'
     'Tenancy__Tenants__0__ConnectionString'        = "Host=localhost;Port=5432;Database=robeem_attendance_poc;Username=robeem_attendance_poc_user;Password=$dbPassword"
+    'Agent__PackagesFolder'                        = 'C:\inetpub\robeem-attendance-poc\agent-packages'   # section 5.4; harmless without the agent
+    'Agent__PublicApiBaseUrl'                      = 'https://preview.robeem.com:9080/'
 }
 
 foreach ($name in $settings.Keys) { Set-PoolEnv $api $name $settings[$name] }
@@ -444,7 +449,7 @@ Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' `
   Select-Object name, @{ n = 'value'; e = { $_.value -replace 'Password=[^;]*', 'Password=***' } }
 ```
 
-There should be one row per variable (nine for the Api pool). Variables from an earlier run that this script no longer sets (`Authentication__Jwt__*`) may still be listed; section 6 shows how to remove them.
+There should be one row per variable (thirteen for the Api pool). Variables from an earlier run that this script no longer sets (`Authentication__Jwt__*`) may still be listed; section 6 shows how to remove them.
 
 ### 5.3 Web settings
 
@@ -465,6 +470,40 @@ Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' `
 ```
 
 The Web has no tenant or database configuration. The tenant list comes from `GET api/tenants`. The Web server must be able to resolve and reach the Api's name and trust its certificate, so a self-signed certificate has to be installed there as trusted.
+
+### 5.4 The office agent: its installers (optional)
+
+The office agent is a small program that an administrator installs on a computer in a customer's office. It reads the punch machines and the folders of exported files there and sends the punches to this server. The server does not run it; it only **hands out** its installers: *Agents → Download agent* (a package per platform, made on demand, with the agent's own sealed `agent.bin`). Without the installers on the server, that button answers "This server has no published agent for ..." (409) and nothing else is affected. How the agent is installed and used is in [`AGENT_SETUP.md`](AGENT_SETUP.md).
+
+**1. On the build machine,** from the repository root, publish the installers into a folder of their own (self-contained, about 100 MB per platform; the build machine needs internet access once to restore WiX from NuGet):
+
+```powershell
+.\scripts\publish-agent.ps1 -Output D:\@Deliveries\robeem.attendance\agent-packages             # all six platforms
+.\scripts\publish-agent.ps1 -Platform win-x64 -Output D:\@Deliveries\robeem.attendance\agent-packages   # or one (win-x86, linux-x64, linux-arm64, osx-x64, osx-arm64)
+# -Version 1.2.0 sets the MSI's version: a newer one upgrades an installed agent, the same one replaces it.
+```
+
+Nothing of any tenant is in these files, so one set serves every tenant on the server.
+
+**2. On the server,** create the folder, let the Api pool read it, and copy the installers in (as Administrator):
+
+```powershell
+$root = 'C:\inetpub\robeem-attendance-poc'
+New-Item -ItemType Directory -Force "$root\agent-packages" | Out-Null
+icacls "$root\agent-packages" /grant 'IIS AppPool\robeem-attendance-poc-api:(OI)(CI)RX'
+Copy-Item 'C:\deploy\agent-packages\*' "$root\agent-packages" -Force      # the files from the build machine
+Get-ChildItem "$root\agent-packages" | Select-Object Name, Length, LastWriteTime
+```
+
+The folder holds `robeem-agent-win-x64.msi`, `robeem-agent-win-x86.msi` and `robeem-agent-<linux-or-osx key>.tar.gz`. The Api looks in the folder on every download, so **no restart is needed** after adding or replacing a file. The settings are `Agent__PackagesFolder` and `Agent__PublicApiBaseUrl` of section 5.2.
+
+**3. Check it:** open *Agents*, make an agent, and open its **Download agent** menu: the platforms that were copied are enabled and the others are greyed with "This server has not published the agent for this system". Downloading a package replaces the agent's token, so use a test agent.
+
+Notes:
+
+- The agent calls this server over **outbound https** from the office, so the Api's address (`Agent__PublicApiBaseUrl`) must be reachable from the customer's network and its certificate trusted there. On the closed demo network that means the office computer, not only this server, must trust the PoC certificate.
+- **Open locally** on the *Agents* screen links to the agent's own status page, `http://127.0.0.1:5199/`. It answers only on the computer the agent is installed on, so it is not something to open from the server or from a browser elsewhere. It needs nothing deployed on the server.
+- Keep the installers out of the release zips and the `api` folder, and out of version control (`agent-packages/` is git-ignored).
 
 ---
 
@@ -592,5 +631,6 @@ Rollback: restore the previous publish folders and, if a migration was applied, 
 - [ ] HTTPS bindings with a valid certificate; no HTTP binding.
 - [ ] `robeem_attendance_poc_user` owns only the PoC database and is not a superuser; PostgreSQL is not reachable from other machines unless needed.
 - [ ] `appsettings.Development.json` is not in the publish folders.
+- [ ] Agent installers (if any, section 5.4) are in a folder outside `api` that only the Api pool can read, and `Agent__PublicApiBaseUrl` is `https`.
 - [ ] Backups are scheduled and a restore has been tried.
 - [ ] Exactly one Api worker process (step 6 of section 3.1).
