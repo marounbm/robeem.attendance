@@ -135,6 +135,8 @@
                             <td class="d-none d-xl-table-cell">@DisplayFormats.DateTime(agent.TokenIssuedAt)</td>
                             <td class="text-end">
                                 <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                <a class="btn btn-sm btn-outline-primary" href="http://127.0.0.1:5199/" target="_blank" rel="noopener"
+                                   title="Opens the agent's own status page. It answers only on the computer the agent is installed on, so open this from that computer. The first agent on a computer uses port 5199; a further agent installed beside it has its own port, shown by robeem.Agent.exe --list-instances.">Open locally</a>
                                 <div class="btn-group">
                                     <button type="button" class="btn btn-sm btn-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" disabled="@(!agent.IsActive)">Download agent</button>
                                     <ul class="dropdown-menu dropdown-menu-end">
