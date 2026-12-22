@@ -52,7 +52,6 @@
                         <th scope="col">Integration</th>
                         <th scope="col">Connection</th>
                         <th scope="col">Type</th>
-                        <th scope="col">Sends</th>
                         <th scope="col" class="text-end">Mappings</th>
                         <th scope="col">Read by</th>
                         <th scope="col">Machine</th>
@@ -69,7 +68,6 @@
                             <td><a asp-controller="Connections" asp-action="Index" asp-route-integrationId="@device.IntegrationId" title="The connections of this integration">@device.IntegrationName</a></td>
                             <td>@(device.ConnectionName.Length == 0 ? "—" : device.ConnectionName)@(device.ConnectionId is null ? string.Empty : " ")@if (device.ConnectionId is null && device.ConnectionName.Length > 0) { <span class="text-muted small">(default)</span> }</td>
                             <td>@(device.DeviceType.Length == 0 ? "—" : device.DeviceType)</td>
-                            <td class="text-nowrap">@(device.PunchTypes switch { "InOutAndBreak" => "In, out and break", "None" => "No types", _ => "In and out" })</td>
                             <td class="text-end">@device.MappingCount</td>
                             <td class="text-nowrap">
                                 @if (device.AgentName.Length > 0)
