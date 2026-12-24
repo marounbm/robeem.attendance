@@ -67,6 +67,12 @@ try {
         if ($rid -like 'win-*') {
             $arch = $rid.Substring(4)
             $built = Join-Path $work "$rid-msi"
+
+            # The installer project's intermediate folder is shared by every platform and its link step looks up to date after another
+            # platform was built, so the MSI would never be made (MSB3030: obj\Release\robeem-agent-win-x86.msi was not found).
+            $intermediate = Join-Path $root 'installer\obj\Release'
+            if (Test-Path $intermediate) { Remove-Item $intermediate -Recurse -Force }
+
             dotnet build (Join-Path $root 'installer\robeem.Agent.Installer.wixproj') `
                 -c $Configuration -p:AgentPublishDir=$published -p:AgentVersion=$Version -p:AgentPlatform=$arch -o $built
             if ($LASTEXITCODE -ne 0) { throw "dotnet build of the installer failed for $rid." }
