@@ -83,20 +83,35 @@ public sealed class AgentsApiClient : IAgentsApiClient
 
     private async Task<AgentPackageResult?> DownloadAsync(string url, string defaultName, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsync(url, null, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        // Only the headers are waited for: the package (40 to 50 MB) is read as it is sent on to the browser, not held whole first.
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var handedOver = false;
+        try
         {
-            return null;
-        }
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
 
-        // The server will not make a package it cannot make properly (no published agent, or an address that is not https): it says why.
-        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
+            // The server will not make a package it cannot make properly (no published agent, or an address that is not https): it says why.
+            if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
+            {
+                return new AgentPackageResult(null, string.Empty, await ReadProblemAsync(response, cancellationToken));
+            }
+
+            await ApiResponses.EnsureSuccessAsync(response, cancellationToken);
+            var name = response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName ?? defaultName;
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            handedOver = true;
+            return new AgentPackageResult(stream, name.Trim('"'), response.Content.Headers.ContentLength, response);
+        }
+        finally
         {
-            return new AgentPackageResult(null, string.Empty, await ReadProblemAsync(response, cancellationToken));
+            if (!handedOver)
+            {
+                response.Dispose();
+            }
         }
-
-        await ApiResponses.EnsureSuccessAsync(response, cancellationToken);
-        var name = response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName ?? defaultName;
-        return new AgentPackageResult(await response.Content.ReadAsByteArrayAsync(cancellationToken), name.Trim('"'), null);
     }
 }

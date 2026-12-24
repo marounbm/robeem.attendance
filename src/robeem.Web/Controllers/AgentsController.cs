@@ -66,13 +66,8 @@ public sealed class AgentsController : Controller
             return NotFound();
         }
 
-        if (package is not { Content: { } content })
-        {
-            TempData["ErrorMessage"] = package.Problem;
-            return RedirectToAction(nameof(Index));
-        }
-
-        return File(content, package.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "application/zip" : "application/gzip", package.FileName);
+        var contentType = package.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "application/zip" : "application/gzip";
+        return Deliver(package, contentType);
     }
 
     /// <summary>
@@ -87,16 +82,34 @@ public sealed class AgentsController : Controller
             return NotFound();
         }
 
-        if (configuration is not { Content: { } content })
-        {
-            TempData["ErrorMessage"] = configuration.Problem;
-            return RedirectToAction(nameof(Index));
-        }
-
-        return File(content, "application/octet-stream", configuration.FileName);
+        return Deliver(configuration, "application/octet-stream");
     }
 
     private static ApiSaveResult Invalid() => ApiSaveResult.Invalid(new Dictionary<string, string> { [string.Empty] = "Give the agent a name." });
+
+    // A file the server made is sent on as the browser takes it (the result owns the server's response and is disposed with ours);
+    // a refusal goes back to the list with its reason.
+    private IActionResult Deliver(AgentPackageResult result, string contentType)
+    {
+        if (result.Stream is { } stream)
+        {
+            Response.RegisterForDispose(result);
+            if (result.Length is { } length)
+            {
+                Response.ContentLength = length;
+            }
+
+            return File(stream, contentType, result.FileName);
+        }
+
+        if (result.Content is { } content)
+        {
+            return File(content, contentType, result.FileName);
+        }
+
+        TempData["ErrorMessage"] = result.Problem;
+        return RedirectToAction(nameof(Index));
+    }
 
     private IActionResult Done(ApiSaveResult result, string success)
     {
