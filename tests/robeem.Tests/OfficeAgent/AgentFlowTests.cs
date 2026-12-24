@@ -341,10 +341,10 @@ public sealed class AgentFlowTests : IDisposable
     }
 
     private static AgentDeviceAssignment Assignment(int id, string name, string driver = "zkteco") =>
-        new() { DeviceId = id, ExternalDeviceId = $"ZK-{id}", Name = name, DriverKey = driver, Host = "192.168.1.20" + id, Port = 4370, TimeZoneId = "Asia/Beirut" };
+        new() { DeviceId = id, ExternalDeviceId = $"ZK-{id}", Name = name, DriverKey = driver, Host = "192.168.1.20" + id, Port = 4370, TimeZoneId = "Asia/Beirut", PunchMemoryDays = 0 };
 
     private DevicePoller Poller(IDictionary<string, IDeviceDriver> drivers) =>
-        new(_runtime, _state, _outbox, _signal, new DeviceDriverFactory(drivers), Options.Create(_options), new ConfigurationBuilder().Build(), NullLogger<DevicePoller>.Instance);
+        new(_runtime, _state, new PunchMemoryStore(_folder), _outbox, _signal, new DeviceDriverFactory(drivers), Options.Create(_options), new ConfigurationBuilder().Build(), NullLogger<DevicePoller>.Instance);
 
     private OutboxSender Sender() => new(_outbox, _signal, _cloud, _state, _runtime, NullLogger<OutboxSender>.Instance);
 

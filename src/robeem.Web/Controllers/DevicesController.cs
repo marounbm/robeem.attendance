@@ -134,6 +134,7 @@ public sealed class DevicesController : Controller
                 TimeZoneId = device.TimeZoneId,
                 Host = device.Host,
                 Port = device.Port,
+                PunchMemoryDays = device.PunchMemoryDays,
             },
         };
         await FillAsync(model, device, cancellationToken);

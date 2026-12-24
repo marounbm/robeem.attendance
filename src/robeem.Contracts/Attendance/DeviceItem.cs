@@ -48,6 +48,9 @@ public sealed class DeviceItem
 
     public int? Port { get; init; }
 
+    /// <summary>Gets how many days of the machine's punches its agent looks back over and remembers; 0 means no limit.</summary>
+    public int PunchMemoryDays { get; init; } = 730;
+
     /// <summary>Gets whether the agent could reach the device the last time it tried: <c>Unknown</c>, <c>Connected</c> or <c>Unreachable</c>.</summary>
     public string ConnectionState { get; init; } = "Unknown";
 

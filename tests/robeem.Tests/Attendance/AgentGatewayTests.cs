@@ -198,6 +198,23 @@ public sealed class AgentGatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task TheAgentIsTold_HowLongItRemembersADevicesPunches_TwoYearsUnlessTheDeviceSaysOtherwise()
+    {
+        var agent = (await AuthenticateAsync(MainToken))!;
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal(730, (await Gateway(db).GetConfigAsync(agent, null, CancellationToken.None)).Devices.Single().PunchMemoryDays);
+            db.AttendanceDevices.Single(d => d.Id == _frontDoorId).PunchMemoryDays = 0;
+            db.SaveChanges();
+        }
+
+        using (var db = _database.CreateContext(TestDatabase.TenantA))
+        {
+            Assert.Equal(0, (await Gateway(db).GetConfigAsync(agent, null, CancellationToken.None)).Devices.Single().PunchMemoryDays);
+        }
+    }
+
+    [Fact]
     public async Task ADeviceWithNoAddress_ASwitchedOffConnectionAndAPausedIntegration_AreNotHandedOut()
     {
         var agent = (await AuthenticateAsync(MainToken))!;

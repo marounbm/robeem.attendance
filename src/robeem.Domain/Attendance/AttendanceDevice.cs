@@ -69,6 +69,12 @@ namespace robeem.DataModel
         /// </summary>
         public PunchTypeSupport PunchTypes { get; set; } = PunchTypeSupport.InOut;
 
+        /// <summary>
+        /// Gets or sets how many days of the machine's punches its agent looks back over and remembers, for a machine an agent reads: a punch
+        /// older than this is not taken, and one taken within it is never taken twice. 0 means no limit. The default is two years.
+        /// </summary>
+        public int PunchMemoryDays { get; set; } = 730;
+
         /// <summary>Gets or sets when the device was last reached (by its agent, or by a sync). Null: never.</summary>
         public DateTime? LastSeenAt { get; set; }
 

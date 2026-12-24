@@ -812,6 +812,7 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
         device.TimeZoneId = input.TimeZoneId.Trim();
         device.Host = (input.Host ?? string.Empty).Trim();
         device.Port = input.Port;
+        device.PunchMemoryDays = input.PunchMemoryDays;
     }
 
     /// <summary>The connector's own transports first, then manual file upload, which any connector can be given (its files are read by a payload format).</summary>
@@ -1016,6 +1017,7 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
                 LastSeenAt = d.LastSeenAt,
                 Host = d.Host,
                 Port = d.Port,
+                PunchMemoryDays = d.PunchMemoryDays,
                 ConnectionState = d.ConnectionState.ToString(),
                 LastError = d.LastError,
                 LastExtractionAt = d.LastExtractionAt,
@@ -1140,6 +1142,11 @@ public sealed class AttendanceIntegrationService : IAttendanceIntegrationService
         if (!DeviceInput.PunchTypeOptions.Any(o => o.Value == input.PunchTypes))
         {
             errors[nameof(DeviceInput.PunchTypes)] = $"Choose what the machine sends: {string.Join(", ", DeviceInput.PunchTypeOptions.Select(o => o.Value))}.";
+        }
+
+        if (input.PunchMemoryDays != 0 && (input.PunchMemoryDays < AgentProtocol.MinPunchMemoryDays || input.PunchMemoryDays > AgentProtocol.MaxPunchMemoryDays))
+        {
+            errors[nameof(DeviceInput.PunchMemoryDays)] = $"Give 0 for no limit, or from {AgentProtocol.MinPunchMemoryDays} to {AgentProtocol.MaxPunchMemoryDays} days.";
         }
 
         var zone = (input.TimeZoneId ?? string.Empty).Trim();

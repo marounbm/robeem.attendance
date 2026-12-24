@@ -40,7 +40,7 @@ public static class AgentAssignments
         var devices = await db.AttendanceDevices.AsNoTracking()
             .Where(d => integrationIds.Contains(d.IntegrationId))
             .OrderBy(d => d.Id)
-            .Select(d => new { d.Id, d.ExternalDeviceId, d.Name, d.IntegrationId, d.ConnectionId, d.Host, d.Port, d.TimeZoneId })
+            .Select(d => new { d.Id, d.ExternalDeviceId, d.Name, d.IntegrationId, d.ConnectionId, d.Host, d.Port, d.TimeZoneId, d.PunchMemoryDays })
             .ToListAsync(cancellationToken);
 
         var assignments = new List<AgentAssignment>();
@@ -51,7 +51,7 @@ public static class AgentAssignments
                 : defaults.GetValueOrDefault(d.IntegrationId);
             if (connection is not null)
             {
-                assignments.Add(new AgentAssignment(connection.AgentKey, d.Id, d.ExternalDeviceId, d.Name, d.IntegrationId, connection.Id, connection.ConnectorKey, d.Host, d.Port, d.TimeZoneId));
+                assignments.Add(new AgentAssignment(connection.AgentKey, d.Id, d.ExternalDeviceId, d.Name, d.IntegrationId, connection.Id, connection.ConnectorKey, d.Host, d.Port, d.TimeZoneId, d.PunchMemoryDays));
             }
         }
 

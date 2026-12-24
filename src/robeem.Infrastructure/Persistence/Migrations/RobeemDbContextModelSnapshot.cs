@@ -697,6 +697,10 @@ namespace robeem.Infrastructure.Persistence.Migrations
                     b.Property<int?>("Port")
                         .HasColumnType("integer");
 
+                    b.Property<int>("PunchMemoryDays")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(730);
+
                     b.Property<string>("PunchTypes")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

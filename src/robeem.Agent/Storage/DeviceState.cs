@@ -36,9 +36,12 @@ public sealed class DeviceState
     /// <summary>Gets or sets how many of them the server has confirmed.</summary>
     public long TotalDelivered { get; set; }
 
-    /// <summary>Gets or sets the time of the newest punch taken, on the machine's clock.</summary>
+    /// <summary>
+    /// Gets or sets the time of the newest punch taken, on the machine's clock. Only an agent that decided by it sets it; since the punches are
+    /// remembered one by one (<see cref="PunchMemory"/>) it is read once, to start that memory from what such an agent had taken, then cleared.
+    /// </summary>
     public DateTime? HighWater { get; set; }
 
-    /// <summary>Gets or sets the punches already taken whose time is within a day of <see cref="HighWater"/>, by id, so a read of the whole log takes each once.</summary>
+    /// <summary>Gets or sets the punches an earlier agent had taken within a day of <see cref="HighWater"/>, by id. Read once at the upgrade, then cleared.</summary>
     public Dictionary<string, DateTime> Sent { get; set; } = [];
 }

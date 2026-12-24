@@ -65,4 +65,12 @@ public sealed class DeviceInput
     [Range(1, 65535)]
     [Display(Name = "Port")]
     public int? Port { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many days of the machine's punches its agent looks back over and remembers: a punch older than this is not taken, and
+    /// one taken within it is never taken twice. 0 means no limit; otherwise at least 30 days.
+    /// </summary>
+    [Range(0, 3650)]
+    [Display(Name = "Punch memory (days)")]
+    public int PunchMemoryDays { get; set; } = 730;
 }

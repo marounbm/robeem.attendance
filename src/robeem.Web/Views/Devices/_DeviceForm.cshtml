@@ -98,6 +98,15 @@
             </div>
             <span asp-validation-for="Input.PunchTypes" class="text-danger small"></span>
         </div>
+        <div class="col-md-3">
+            <label asp-for="Input.PunchMemoryDays" class="form-label"></label>
+            <input asp-for="Input.PunchMemoryDays" class="form-control" type="number" min="0" max="3650" />
+            <div class="form-text">
+                For a machine an <a asp-controller="Agents" asp-action="Index">agent</a> reads. The agent remembers every punch it has taken for this many days,
+                so a punch is taken once whatever its date. A punch older than this is not taken (the agent's log says so). 0: no limit; otherwise at least 30.
+            </div>
+            <span asp-validation-for="Input.PunchMemoryDays" class="text-danger small"></span>
+        </div>
         <div class="col-md-6">
             <label asp-for="Input.Host" class="form-label"></label>
             <input asp-for="Input.Host" class="form-control" autocomplete="off" maxlength="255" placeholder="e.g. 192.168.1.201, or C:\Exports\Attendance" />

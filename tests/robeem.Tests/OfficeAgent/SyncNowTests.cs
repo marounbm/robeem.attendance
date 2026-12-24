@@ -238,12 +238,12 @@ public sealed class SyncNowTests : IDisposable
     }
 
     private static AgentDeviceAssignment Assignment() =>
-        new() { DeviceId = 1, ExternalDeviceId = "ZK-1", Name = "Front door", DriverKey = "zkteco", Host = "192.168.1.201", Port = 4370, TimeZoneId = "Asia/Beirut" };
+        new() { DeviceId = 1, ExternalDeviceId = "ZK-1", Name = "Front door", DriverKey = "zkteco", Host = "192.168.1.201", Port = 4370, TimeZoneId = "Asia/Beirut", PunchMemoryDays = 0 };
 
     private static AgentSyncRequest Request(int id) => new() { Id = id, RequestedBy = "Maroun", RequestedAt = DateTimeOffset.Now };
 
     private DevicePoller Devices() =>
-        new(_runtime, _state, _outbox, _outboxSignal, new DeviceDriverFactory(new Dictionary<string, IDeviceDriver> { ["zkteco"] = _machine }), Options.Create(_options), new ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DevicePoller>.Instance);
+        new(_runtime, _state, new PunchMemoryStore(_folder), _outbox, _outboxSignal, new DeviceDriverFactory(new Dictionary<string, IDeviceDriver> { ["zkteco"] = _machine }), Options.Create(_options), new ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DevicePoller>.Instance);
 
     private FolderPoller Folders() =>
         new(_runtime, _state, _cloud, Options.Create(_options), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<FolderPoller>.Instance, new FolderShareAccess(ShareCredentialSet.Empty, new FakeShareConnector(ShareConnectOutcome.Connected)));

@@ -15,6 +15,7 @@ public static class AgentServiceCollectionExtensions
     public static IServiceCollection AddRobeemAgent(this IServiceCollection services, string dataFolder)
     {
         services.AddSingleton(new AgentStateStore(dataFolder));
+        services.AddSingleton(new PunchMemoryStore(dataFolder));
         services.AddSingleton(new Outbox(dataFolder));
         services.AddSingleton(new AgentRuntime(dataFolder));
         services.AddSingleton<OutboxSignal>();

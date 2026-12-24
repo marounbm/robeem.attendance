@@ -11,4 +11,5 @@ public sealed record AgentAssignment(
     string ConnectorKey,
     string Host,
     int? Port,
-    string TimeZoneId);
+    string TimeZoneId,
+    int PunchMemoryDays);

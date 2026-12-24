@@ -11,6 +11,10 @@ public sealed class AttendanceDeviceConfiguration : IEntityTypeConfiguration<Att
         // What the machine puts on each punch; check-in and check-out only unless said otherwise, which is how every device was read before it was a setting.
         builder.Property(d => d.PunchTypes).HasConversion<string>().HasMaxLength(16).HasDefaultValue(PunchTypeSupport.InOut);
 
+        // How far back its agent looks at the machine's punches and remembers them; two years unless said otherwise, 0 for no limit.
+        // (Never generated: 0 is a real value, and EF would otherwise read it as "not set" and write the database default instead.)
+        builder.Property(d => d.PunchMemoryDays).HasDefaultValue(730).ValueGeneratedNever();
+
         // Whether its agent could reach it the last time; stored by name like every enum.
         builder.Property(d => d.ConnectionState).HasConversion<string>().HasMaxLength(16).HasDefaultValue(DeviceConnectionState.Unknown);
 

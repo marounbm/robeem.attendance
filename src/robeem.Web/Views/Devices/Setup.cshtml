@@ -197,6 +197,15 @@
                 </div>
                 <span asp-validation-for="Input.Device.PunchTypes" class="text-danger small"></span>
             </div>
+            <div class="col-md-4">
+                <label asp-for="Input.Device.PunchMemoryDays" class="form-label"></label>
+                <input asp-for="Input.Device.PunchMemoryDays" class="form-control" type="number" min="0" max="3650" />
+                <div class="form-text">
+                    How long the agent remembers the punches it has taken, so each is taken once whatever its date; a punch older than this is not taken.
+                    0: no limit; otherwise at least 30.
+                </div>
+                <span asp-validation-for="Input.Device.PunchMemoryDays" class="text-danger small"></span>
+            </div>
             <div class="col-12 form-text">
                 The time zone is the one the device's clock runs in: a punch without a UTC offset is read in it. After saving, you map the
                 device's employee ids to your employees.

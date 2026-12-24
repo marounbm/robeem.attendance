@@ -21,4 +21,10 @@ public sealed class AgentDeviceAssignment
 
     /// <summary>Gets the IANA time zone the machine's clock is in.</summary>
     public string TimeZoneId { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets how many days of the machine's punches the agent looks back over and remembers; 0 means no limit. A server that does not send
+    /// it (an older one) leaves the default.
+    /// </summary>
+    public int PunchMemoryDays { get; init; } = AgentProtocol.DefaultPunchMemoryDays;
 }

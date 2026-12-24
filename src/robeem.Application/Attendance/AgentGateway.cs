@@ -55,6 +55,7 @@ public sealed class AgentGateway : IAgentGateway
                 Host = a.Host,
                 Port = a.Port,
                 TimeZoneId = a.TimeZoneId,
+                PunchMemoryDays = a.PunchMemoryDays,
             })
             .Where(a => a.DriverKey.Length > 0 && a.Host.Length > 0)
             .ToList();

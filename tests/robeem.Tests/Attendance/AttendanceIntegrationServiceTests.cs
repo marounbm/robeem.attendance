@@ -328,6 +328,54 @@ public sealed class AttendanceIntegrationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ADevicesPunchMemory_IsTwoYearsByDefault_CanBeChanged_AndIsListed()
+    {
+        var integrationId = (await CreateAsync(Input())).Id!.Value;
+        var added = await AddDeviceAsync(integrationId, Device("DEV-1"));
+        var unlimited = Device("DEV-2");
+        unlimited.PunchMemoryDays = 0;
+        await AddDeviceAsync(integrationId, unlimited);
+        var changed = Device("DEV-1");
+        changed.PunchMemoryDays = 365;
+        Assert.True((await UpdateDeviceAsync(integrationId, added.Id!.Value, changed)).Succeeded);
+
+        using var db = _database.CreateContext(TestDatabase.TenantA);
+        var listed = (await CreateService(db).ListDevicesAsync(integrationId, CancellationToken.None))!;
+        Assert.Equal((365, 0), (listed.Single(d => d.ExternalDeviceId == "DEV-1").PunchMemoryDays, listed.Single(d => d.ExternalDeviceId == "DEV-2").PunchMemoryDays));
+        Assert.Equal(730, new DeviceInput().PunchMemoryDays);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    [InlineData(29)]
+    [InlineData(3651)]
+    public async Task APunchMemoryOfNeitherNoLimitNor30To3650Days_IsRefused(int days)
+    {
+        var integrationId = (await CreateAsync(Input())).Id!.Value;
+        var input = Device("DEV-1");
+        input.PunchMemoryDays = days;
+
+        var result = await AddDeviceAsync(integrationId, input);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("no limit", result.Errors[nameof(DeviceInput.PunchMemoryDays)]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    [InlineData(3650)]
+    public async Task APunchMemoryOfNoLimitOrFrom30To3650Days_IsAccepted(int days)
+    {
+        var integrationId = (await CreateAsync(Input())).Id!.Value;
+        var input = Device("DEV-1");
+        input.PunchMemoryDays = days;
+
+        Assert.True((await AddDeviceAsync(integrationId, input)).Succeeded);
+    }
+
+    [Fact]
     public async Task ADevicesModelAndVersions_AreKeptTrimmed_Listed_AndLengthChecked()
     {
         var integrationId = (await CreateAsync(Input())).Id!.Value;

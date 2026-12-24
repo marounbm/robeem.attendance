@@ -6,6 +6,18 @@ namespace robeem.Contracts.Attendance.Agent;
 /// </summary>
 public static class AgentProtocol
 {
+    /// <summary>
+    /// How many days of a machine's punches an agent looks back over and remembers, unless the device says otherwise: a punch older than this
+    /// is not taken. A punch the agent has already taken is never taken again within it, whatever its date.
+    /// </summary>
+    public const int DefaultPunchMemoryDays = 730;
+
+    /// <summary>The shortest memory a device may be given (0 means no limit): a shorter one would drop a late upload without anyone noticing.</summary>
+    public const int MinPunchMemoryDays = 30;
+
+    /// <summary>The longest memory a device may be given.</summary>
+    public const int MaxPunchMemoryDays = 3650;
+
     /// <summary>The route of the agent's endpoints; the tenant id follows.</summary>
     public const string RoutePrefix = "api/agent";
 

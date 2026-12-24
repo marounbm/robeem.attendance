@@ -261,9 +261,19 @@ changes neither; the heartbeat (every 30 seconds) says the agent and the machine
 
 ## How it behaves
 
-- A ZKTeco machine can only give its whole log, so the agent keeps what it has taken and sends each punch once (the first read goes back 90
-  days: `Agent:InitialLookbackDays`, 0 for everything). **It never clears, deletes or changes anything on a machine**; it disables the
-  machine only for the instant of a read and always enables it again. The machine stays a second copy.
+- A ZKTeco machine can only give its whole log, so the agent remembers every punch it has taken, one by one (the file
+  `punches-{device id}.bin` in the data folder), and sends each punch once **whatever its date**: a punch back-dated by a wrong device clock, a
+  clock corrected backwards or a late upload is taken the first time it appears, and nothing is sent twice, also after a restart. The first read
+  of a machine goes back 90 days (`Agent:InitialLookbackDays`, 0 for everything). **It never clears, deletes or changes anything on a
+  machine**; it disables the machine only for the instant of a read and always enables it again. The machine stays a second copy.
+- **Punch memory (per machine).** On the machine's form (*Devices*, *Set up a device*) **Punch memory (days)** says how far back its punches
+  are looked at and how long they are remembered: 730 days (two years) unless changed, 0 for no limit, otherwise 30 to 3650. A punch older
+  than that is not taken, and the log says how many (`... 1 skipped (older than 2024-12-24 ...)`). Raise it, or give 0, for a machine that is
+  never cleared and whose history matters; a longer memory only makes the agent's file larger (12 bytes a punch). The agent has the value
+  with its configuration, within one heartbeat of saving it.
+- **The agent's log says what a read left out.** `Front door: 4 read, 1 new, 3 skipped (already taken).` is written when something is taken or
+  the counts change, not every minute. After an upgrade from an agent that decided by the newest punch taken, the punches that agent had
+  skipped are taken once (a warning says how many) and the rest are not sent again.
 - Punches are written to disk before they count as taken, and removed only when the server has confirmed them. If the server is down, they
   wait and go out in order when it is back. A batch the server refuses is set aside in `rejected\` in the data folder (it is never sent
   again), and the reason is in the log.
